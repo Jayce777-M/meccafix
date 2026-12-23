@@ -1,5 +1,5 @@
 
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -31,6 +31,10 @@ export default function DiagnosisHistoryScreen({ navigation }) {
   const [newTitle, setNewTitle] = useState('');
   const [renaming, setRenaming] = useState(false);
 
+  const [searchQuery, setSearchQuery] = useState('');
+  const [methodFilter, setMethodFilter] = useState('all');
+  const [sortOrder, setSortOrder] = useState('newest');
+
   const loadReports = useCallback(async () => {
     try {
       setLoading(true);
@@ -48,6 +52,47 @@ export default function DiagnosisHistoryScreen({ navigation }) {
       loadReports();
     }, [loadReports])
   );
+
+  const filteredReports = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+
+    return reports
+      .filter(report => {
+        const matchesMethod =
+          methodFilter === 'all' ||
+          (report.method || 'text').toLowerCase() === methodFilter;
+
+        let matchesSearch = true;
+
+        if (query) {
+          let searchableContent = '';
+
+          try {
+            searchableContent = JSON.stringify(report).toLowerCase();
+          } catch {
+            searchableContent = (report.title || '').toLowerCase();
+          }
+
+          matchesSearch = searchableContent.includes(query);
+        }
+
+        return matchesMethod && matchesSearch;
+      })
+      .sort((a, b) => {
+        const dateA = new Date(a.updatedAt || a.createdAt || 0).getTime();
+        const dateB = new Date(b.updatedAt || b.createdAt || 0).getTime();
+
+        return sortOrder === 'newest'
+          ? dateB - dateA
+          : dateA - dateB;
+      });
+  }, [reports, searchQuery, methodFilter, sortOrder]);
+
+  const clearFilters = () => {
+    setSearchQuery('');
+    setMethodFilter('all');
+    setSortOrder('newest');
+  };
 
   const handleDelete = (id) => {
     Alert.alert(
@@ -141,11 +186,37 @@ export default function DiagnosisHistoryScreen({ navigation }) {
     }
   };
 
+  const hasActiveFilters =
+    searchQuery.trim() !== '' ||
+    methodFilter !== 'all' ||
+    sortOrder !== 'newest';
+
+  const renderFilter = (label, value) => (
+    <Pressable
+      key={value}
+      style={[
+        styles.filterChip,
+        methodFilter === value && styles.activeFilterChip,
+      ]}
+      onPress={() => setMethodFilter(value)}
+    >
+      <Text
+        style={[
+          styles.filterText,
+          methodFilter === value && styles.activeFilterText,
+        ]}
+      >
+        {label}
+      </Text>
+    </Pressable>
+  );
+
   return (
     <BackgroundWrapper>
       <ScrollView
         contentContainerStyle={styles.container}
         showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
       >
         <View style={styles.header}>
           <View style={styles.iconBox}>
@@ -176,7 +247,84 @@ export default function DiagnosisHistoryScreen({ navigation }) {
           />
         </View>
 
-        <Text style={styles.sectionLabel}>YOUR REPORTS</Text>
+        {/* SEARCH */}
+        <View style={styles.searchContainer}>
+          <Ionicons
+            name="search-outline"
+            size={20}
+            color={colors.muted}
+          />
+
+          <TextInput
+            style={styles.searchInput}
+            placeholder="Search your diagnosis reports..."
+            placeholderTextColor={colors.muted}
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+            autoCapitalize="none"
+            returnKeyType="search"
+          />
+
+          {searchQuery.length > 0 && (
+            <Pressable onPress={() => setSearchQuery('')}>
+              <Ionicons
+                name="close-circle"
+                size={20}
+                color={colors.muted}
+              />
+            </Pressable>
+          )}
+        </View>
+
+        {/* FILTERS */}
+        <View style={styles.filterHeader}>
+          <Text style={styles.sectionLabel}>FILTER BY TYPE</Text>
+        </View>
+
+        <View style={styles.filterRow}>
+          {renderFilter('All', 'all')}
+          {renderFilter('Text', 'text')}
+          {renderFilter('Image', 'image')}
+          {renderFilter('Voice', 'voice')}
+        </View>
+
+        {/* SORT AND CLEAR */}
+        <View style={styles.sortRow}>
+          <Pressable
+            style={styles.sortButton}
+            onPress={() =>
+              setSortOrder(current =>
+                current === 'newest' ? 'oldest' : 'newest'
+              )
+            }
+          >
+            <Ionicons
+              name="swap-vertical-outline"
+              size={17}
+              color={colors.cyan}
+            />
+
+            <Text style={styles.sortText}>
+              {sortOrder === 'newest' ? 'Newest first' : 'Oldest first'}
+            </Text>
+          </Pressable>
+
+          {hasActiveFilters && (
+            <Pressable
+              style={styles.clearButton}
+              onPress={clearFilters}
+            >
+              <Text style={styles.clearText}>Clear filters</Text>
+            </Pressable>
+          )}
+        </View>
+
+        <View style={styles.resultsHeader}>
+          <Text style={styles.sectionLabel}>YOUR REPORTS</Text>
+          <Text style={styles.resultsCount}>
+            {filteredReports.length} found
+          </Text>
+        </View>
 
         {loading ? (
           <ActivityIndicator
@@ -184,33 +332,48 @@ export default function DiagnosisHistoryScreen({ navigation }) {
             color={colors.cyan}
             style={styles.loader}
           />
-        ) : reports.length === 0 ? (
+        ) : filteredReports.length === 0 ? (
           <View style={styles.emptyCard}>
             <Ionicons
-              name="folder-open-outline"
+              name="search-outline"
               size={43}
               color={colors.muted}
             />
 
             <Text style={styles.emptyTitle}>
-              No diagnoses saved yet
+              {reports.length === 0
+                ? 'No diagnoses saved yet'
+                : 'No matching reports'}
             </Text>
 
             <Text style={styles.emptyText}>
-              Your completed text, image, and voice diagnoses will appear here.
+              {reports.length === 0
+                ? 'Your completed text, image, and voice diagnoses will appear here.'
+                : 'Try a different search or clear your filters to see more reports.'}
             </Text>
 
-            <Pressable
-              style={styles.primaryButton}
-              onPress={() => navigation.navigate('HomeMain')}
-            >
-              <Text style={styles.primaryButtonText}>
-                Start a diagnosis
-              </Text>
-            </Pressable>
+            {reports.length === 0 ? (
+              <Pressable
+                style={styles.primaryButton}
+                onPress={() => navigation.navigate('HomeMain')}
+              >
+                <Text style={styles.primaryButtonText}>
+                  Start a diagnosis
+                </Text>
+              </Pressable>
+            ) : (
+              <Pressable
+                style={styles.primaryButton}
+                onPress={clearFilters}
+              >
+                <Text style={styles.primaryButtonText}>
+                  Clear filters
+                </Text>
+              </Pressable>
+            )}
           </View>
         ) : (
-          reports.map((report) => (
+          filteredReports.map((report) => (
             <View key={report.id} style={styles.reportCard}>
               <Pressable
                 style={styles.reportContent}
@@ -281,6 +444,7 @@ export default function DiagnosisHistoryScreen({ navigation }) {
         </Text>
       </ScrollView>
 
+      {/* RENAME MODAL */}
       <Modal
         visible={renameVisible}
         transparent
@@ -376,7 +540,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 28,
+    marginBottom: 25,
   },
   summaryLabel: {
     color: colors.cyan,
@@ -390,12 +554,98 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     marginTop: 5,
   },
+  searchContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    height: 51,
+    marginBottom: 22,
+  },
+  searchInput: {
+    flex: 1,
+    color: colors.text,
+    fontSize: 13,
+    marginLeft: 10,
+    paddingVertical: 10,
+  },
+  filterHeader: {
+    marginBottom: 10,
+  },
   sectionLabel: {
     color: colors.muted,
     fontSize: 10,
     fontWeight: '800',
     letterSpacing: 1.2,
+  },
+  filterRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  filterChip: {
+    paddingHorizontal: 16,
+    paddingVertical: 9,
+    borderRadius: 20,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  activeFilterChip: {
+    backgroundColor: '#153B58',
+    borderColor: '#28618A',
+  },
+  filterText: {
+    color: colors.muted,
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  activeFilterText: {
+    color: colors.cyan,
+  },
+  sortRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 17,
+    marginBottom: 25,
+  },
+  sortButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    gap: 7,
+  },
+  sortText: {
+    color: colors.text,
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  clearButton: {
+    padding: 8,
+  },
+  clearText: {
+    color: colors.cyan,
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  resultsHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     marginBottom: 13,
+  },
+  resultsCount: {
+    color: colors.muted,
+    fontSize: 10,
   },
   loader: {
     marginTop: 35,
