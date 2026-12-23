@@ -467,6 +467,6 @@ app.use((error, _req, res, _next) => {
 });
 
 app.listen(port, '0.0.0.0', () => {
-  console.log(\`MeccaFix API listening on port \${port}\`);
+  console.log(`MeccaFix API listening on port ${port}`);
   });
 
