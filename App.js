@@ -19,6 +19,8 @@ import HomeScreen from './screens/HomeScreen';
 import TextInputScreen from './screens/TextInputScreen';
 import ImageInputScreen from './screens/ImageInputScreen';
 import VoiceInputScreen from './screens/VoiceInputScreen';
+import DiagnosisHistoryScreen from './screens/DiagnosisHistoryScreen';
+import ReportDetailsScreen from './screens/ReportDetailsScreen';
 import SettingsScreen from './screens/SettingsScreen';
 
 const RootStack = createNativeStackNavigator();
@@ -43,9 +45,36 @@ function HomeStackScreen() {
         component={HomeScreen}
         options={{ title: 'Home' }}
       />
-      <HomeStack.Screen name="Text" component={TextInputScreen} />
-      <HomeStack.Screen name="Image" component={ImageInputScreen} />
-      <HomeStack.Screen name="Voice" component={VoiceInputScreen} />
+
+      <HomeStack.Screen
+        name="Text"
+        component={TextInputScreen}
+        options={{ title: 'Text Diagnosis' }}
+      />
+
+      <HomeStack.Screen
+        name="Image"
+        component={ImageInputScreen}
+        options={{ title: 'Image Diagnosis' }}
+      />
+
+      <HomeStack.Screen
+        name="Voice"
+        component={VoiceInputScreen}
+        options={{ title: 'Voice Diagnosis' }}
+      />
+
+      <HomeStack.Screen
+        name="DiagnosisHistory"
+        component={DiagnosisHistoryScreen}
+        options={{ title: 'Diagnosis History' }}
+      />
+
+      <HomeStack.Screen
+        name="ReportDetails"
+        component={ReportDetailsScreen}
+        options={{ title: 'Saved Report' }}
+      />
     </HomeStack.Navigator>
   );
 }
@@ -136,7 +165,10 @@ function AppContent() {
           if (error) throw error;
         }
       } catch (error) {
-        console.error('Could not process authentication link:', error.message);
+        console.error(
+          'Could not process authentication link:',
+          error.message
+        );
       }
     };
 
@@ -153,6 +185,7 @@ function AppContent() {
       }
 
       const initialUrl = await Linking.getInitialURL();
+
       if (initialUrl) {
         await handleDeepLink(initialUrl);
       }
@@ -160,9 +193,12 @@ function AppContent() {
 
     initializeAuth();
 
-    const linkSubscription = Linking.addEventListener('url', ({ url }) => {
-      handleDeepLink(url);
-    });
+    const linkSubscription = Linking.addEventListener(
+      'url',
+      ({ url }) => {
+        handleDeepLink(url);
+      }
+    );
 
     const {
       data: { subscription },
@@ -210,9 +246,15 @@ function AppContent() {
               )}
             </RootStack.Screen>
           ) : session ? (
-            <RootStack.Screen name="Main" component={MainTabs} />
+            <RootStack.Screen
+              name="Main"
+              component={MainTabs}
+            />
           ) : (
-            <RootStack.Screen name="Intro" component={IntroScreen} />
+            <RootStack.Screen
+              name="Intro"
+              component={IntroScreen}
+            />
           )}
         </RootStack.Navigator>
       </NavigationContainer>

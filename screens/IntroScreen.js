@@ -93,7 +93,7 @@ export default function IntroScreen() {
       const { error } = await supabase.auth.resetPasswordForEmail(
          normalizedEmail,
         {
-          redirectTo: 'meccafix://reset-password',
+          redirectTo: 'https://meccafix-api.onrender.com/reset-password',
         }
       );
 
