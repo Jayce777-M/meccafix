@@ -1,3 +1,4 @@
+
 import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
@@ -11,14 +12,16 @@ const port = Number(process.env.PORT || 3000);
 const apiKey = process.env.OPENAI_API_KEY;
 
 if (!apiKey) {
-  console.error('OPENAI_API_KEY is missing. Add it to backend/.env.');
+  console.error('OPENAI_API_KEY is missing.');
   process.exit(1);
 }
 
 const openai = new OpenAI({ apiKey });
 
 app.disable('x-powered-by');
-app.use(helmet());
+app.use(helmet({
+  contentSecurityPolicy: false,
+}));
 app.use(cors({ origin: true }));
 app.use(express.json({ limit: '1mb' }));
 
@@ -152,6 +155,170 @@ async function getReply(messages) {
 
 app.get('/health', (_req, res) => {
   res.json({ ok: true, service: 'MeccaFix API' });
+});
+
+// PASSWORD RESET PAGE
+app.get('/reset-password', (_req, res) => {
+  const supabaseUrl = process.env.SUPABASE_URL;
+  const supabaseKey = process.env.SUPABASE_ANON_KEY;
+
+  if (!supabaseUrl || !supabaseKey) {
+    return res.status(500).send('Password recovery is not configured.');
+  }
+
+  const safeUrl = JSON.stringify(supabaseUrl);
+  const safeKey = JSON.stringify(supabaseKey);
+
+  res.setHeader(
+    'Content-Security-Policy',
+    "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src https://zffeuaceubtkpowmxcck.supabase.co; form-action 'self';"
+  );
+
+  res.setHeader('Cache-Control', 'no-store');
+
+  res.type('html').send(`<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reset MeccaFix Password</title>
+<style>
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  padding: 24px;
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #0B1A2A;
+  color: white;
+  font-family: Arial, sans-serif;
+}
+main {
+  width: 100%;
+  max-width: 390px;
+  background: #12283d;
+  padding: 28px;
+  border-radius: 20px;
+}
+h1 { color: #39d5f0; }
+p { color: #a9bacb; line-height: 1.5; }
+input, button {
+  width: 100%;
+  padding: 15px;
+  margin-top: 14px;
+  border-radius: 10px;
+  font-size: 15px;
+}
+input {
+  background: #0B1A2A;
+  border: 1px solid #31506b;
+  color: white;
+}
+button {
+  background: #168bd2;
+  border: 0;
+  color: white;
+  font-weight: bold;
+  cursor: pointer;
+}
+button:disabled { opacity: 0.6; }
+#message { margin-top: 18px; }
+</style>
+</head>
+<body>
+<main>
+<h1>MeccaFix</h1>
+<h2>Create a new password</h2>
+<p>Choose a new password for your account.</p>
+
+<form id="resetForm">
+<input id="password" type="password"
+placeholder="New password" minlength="8"
+required autocomplete="new-password">
+<input id="confirm" type="password"
+placeholder="Confirm new password" minlength="8"
+required autocomplete="new-password">
+<button id="submitButton" type="submit">Update password</button>
+</form>
+
+<p id="message" role="status"></p>
+</main>
+
+<script>
+const SUPABASE_URL = ${safeUrl};
+const SUPABASE_KEY = ${safeKey};
+
+const message = document.getElementById('message');
+const form = document.getElementById('resetForm');
+const button = document.getElementById('submitButton');
+
+const params = new URLSearchParams(
+  window.location.hash.substring(1)
+);
+
+const accessToken = params.get('access_token');
+const tokenType = params.get('type');
+
+if (!accessToken || tokenType !== 'recovery') {
+  form.style.display = 'none';
+  message.textContent =
+    'This reset link is invalid or expired. Request a new one in MeccaFix.';
+}
+
+form.addEventListener('submit', async (event) => {
+  event.preventDefault();
+
+  const password = document.getElementById('password').value;
+  const confirm = document.getElementById('confirm').value;
+
+  if (password.length < 8) {
+    message.textContent = 'Use at least 8 characters.';
+    return;
+  }
+
+  if (password !== confirm) {
+    message.textContent = 'Your passwords do not match.';
+    return;
+  }
+
+  button.disabled = true;
+  button.textContent = 'Updating...';
+  message.textContent = '';
+
+  try {
+    const response = await fetch(
+      SUPABASE_URL + '/auth/v1/user',
+      {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          'apikey': SUPABASE_KEY,
+          'Authorization': 'Bearer ' + accessToken
+        },
+        body: JSON.stringify({ password })
+      }
+    );
+
+    if (!response.ok) {
+      throw new Error(
+        'The link may have expired. Request a new one.'
+      );
+    }
+
+    form.style.display = 'none';
+    message.textContent =
+      'Password updated successfully! Return to MeccaFix and sign in with your new password.';
+  } catch (error) {
+    message.textContent = error.message;
+    button.disabled = false;
+    button.textContent = 'Update password';
+  }
+});
+</script>
+</body>
+</html>`);
 });
 
 // TEXT DIAGNOSIS
@@ -300,5 +467,6 @@ app.use((error, _req, res, _next) => {
 });
 
 app.listen(port, '0.0.0.0', () => {
-  console.log(`MeccaFix API listening on port ${port}`);
-});
+  console.log(\`MeccaFix API listening on port \${port}\`);
+  });
+

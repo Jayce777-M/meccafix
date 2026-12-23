@@ -1,113 +1,316 @@
+
 import React, { useState, useEffect } from 'react';
-import { View, Text, TextInput, Pressable, StyleSheet, Alert, ScrollView } from 'react-native';
+import {
+  View,
+  Text,
+  TextInput,
+  Pressable,
+  StyleSheet,
+  Alert,
+  ScrollView,
+} from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { useNavigation } from '@react-navigation/native';
 import BackgroundWrapper from '../components/BackgroundWrapper';
 import { colors } from '../theme';
+import { supabase } from '../services/supabase';
 
 export default function SettingsScreen() {
   const [name, setName] = useState('');
   const [savedName, setSavedName] = useState('');
+  const [email, setEmail] = useState('');
   const [vehicle, setVehicle] = useState('');
   const [vehicleList, setVehicleList] = useState([]);
   const [selectedStore, setSelectedStore] = useState('');
   const [showStores, setShowStores] = useState(false);
-  const navigation = useNavigation();
-  const partStores = ['AutoZone', 'O’Reilly Auto Parts', 'Advance Auto Parts', 'NAPA Auto Parts', 'Pep Boys'];
+  const [saving, setSaving] = useState(false);
+
+  const partStores = [
+    'AutoZone',
+    'O’Reilly Auto Parts',
+    'Advance Auto Parts',
+    'NAPA Auto Parts',
+    'Pep Boys',
+  ];
 
   useEffect(() => {
     const loadData = async () => {
       try {
-        const storedName = await AsyncStorage.getItem('userName');
+        const {
+          data: { user },
+          error,
+        } = await supabase.auth.getUser();
+
+        if (error) throw error;
+
+        if (user) {
+          const profileName = user.user_metadata?.full_name || '';
+          setName(profileName);
+          setSavedName(profileName);
+          setEmail(user.email || '');
+        }
+
         const storedVehicles = await AsyncStorage.getItem('vehicleList');
-        if (storedName) { setName(storedName); setSavedName(storedName); }
-        if (storedVehicles) setVehicleList(JSON.parse(storedVehicles));
-      } catch (error) { console.warn('Could not load saved settings:', error); }
+        const storedStore = await AsyncStorage.getItem('selectedStore');
+
+        if (storedVehicles) {
+          setVehicleList(JSON.parse(storedVehicles));
+        }
+
+        if (storedStore) {
+          setSelectedStore(storedStore);
+        }
+      } catch (error) {
+        console.warn('Could not load settings:', error.message);
+      }
     };
+
     loadData();
   }, []);
 
   const updateName = async () => {
-    if (!name.trim()) { Alert.alert('Name required', 'Please enter a name.'); return; }
-    const value = name.trim();
-    await AsyncStorage.setItem('userName', value);
-    setName(value); setSavedName(value);
-    Alert.alert('Saved', 'Your name has been updated.');
+    if (!name.trim()) {
+      Alert.alert('Name required', 'Please enter a name.');
+      return;
+    }
+
+    setSaving(true);
+
+    try {
+      const value = name.trim();
+
+      const { error } = await supabase.auth.updateUser({
+        data: { full_name: value },
+      });
+
+      if (error) throw error;
+
+      setName(value);
+      setSavedName(value);
+
+      Alert.alert('Saved', 'Your profile name has been updated.');
+    } catch (error) {
+      Alert.alert('Update failed', error.message);
+    } finally {
+      setSaving(false);
+    }
   };
 
   const addVehicle = async () => {
     const value = vehicle.trim();
+
     if (!value) return;
-    if (vehicleList.some(item => item.toLowerCase() === value.toLowerCase())) {
-      Alert.alert('Already added', 'That vehicle is already in your garage.'); return;
+
+    if (
+      vehicleList.some(
+        item => item.toLowerCase() === value.toLowerCase()
+      )
+    ) {
+      Alert.alert('Already added', 'That vehicle is already in your garage.');
+      return;
     }
+
     const updated = [...vehicleList, value];
-    setVehicleList(updated); setVehicle('');
-    await AsyncStorage.setItem('vehicleList', JSON.stringify(updated));
-  };
 
-  const removeVehicle = async (value) => {
-    const updated = vehicleList.filter(item => item !== value);
     setVehicleList(updated);
+    setVehicle('');
+
     await AsyncStorage.setItem('vehicleList', JSON.stringify(updated));
   };
 
-  const resetVehicles = () => Alert.alert('Clear garage?', 'This will remove all saved vehicles from this device.', [
-    { text: 'Cancel', style: 'cancel' },
-    { text: 'Clear vehicles', style: 'destructive', onPress: async () => { await AsyncStorage.removeItem('vehicleList'); setVehicleList([]); } },
-  ]);
+  const removeVehicle = async value => {
+    const updated = vehicleList.filter(item => item !== value);
 
-  const handleLogout = () => Alert.alert('Reset local profile?', 'This clears your saved name and vehicles from this device.', [
-    { text: 'Cancel', style: 'cancel' },
-    { text: 'Reset profile', style: 'destructive', onPress: async () => {
-      await AsyncStorage.removeItem('userName'); await AsyncStorage.removeItem('vehicleList');
-      navigation.getParent()?.getParent()?.reset({ index: 0, routes: [{ name: 'Intro' }] });
-    } },
-  ]);
+    setVehicleList(updated);
+
+    await AsyncStorage.setItem('vehicleList', JSON.stringify(updated));
+  };
+
+  const resetVehicles = () =>
+    Alert.alert(
+      'Clear garage?',
+      'This will remove all saved vehicles from this device.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Clear vehicles',
+          style: 'destructive',
+          onPress: async () => {
+            await AsyncStorage.removeItem('vehicleList');
+            setVehicleList([]);
+          },
+        },
+      ]
+    );
+
+  const handleLogout = () => {
+    Alert.alert(
+      'Sign out?',
+      'You will need to sign in again to access MeccaFix.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Sign out',
+          style: 'destructive',
+          onPress: async () => {
+            const { error } = await supabase.auth.signOut();
+
+            if (error) {
+              Alert.alert('Sign out failed', error.message);
+            }
+          },
+        },
+      ]
+    );
+  };
 
   return (
     <BackgroundWrapper>
-      <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+      <ScrollView
+        contentContainerStyle={styles.container}
+        keyboardShouldPersistTaps="handled"
+      >
         <View style={styles.header}>
           <Text style={styles.eyebrow}>PERSONALIZE YOUR EXPERIENCE</Text>
           <Text style={styles.title}>Settings</Text>
-          <Text style={styles.subtitle}>{savedName ? `Good to see you, ${savedName}.` : 'Manage your profile and garage.'}</Text>
+          <Text style={styles.subtitle}>
+            {savedName
+              ? `Good to see you, ${savedName}.`
+              : 'Manage your profile and garage.'}
+          </Text>
         </View>
 
         <View style={styles.section}>
-          <View style={styles.sectionHeading}><Ionicons name="person-circle-outline" size={21} color={colors.cyan} /><Text style={styles.sectionTitle}>Your profile</Text></View>
+          <View style={styles.sectionHeading}>
+            <Ionicons name="person-circle-outline" size={21} color={colors.cyan} />
+            <Text style={styles.sectionTitle}>Your profile</Text>
+          </View>
+
+          <Text style={styles.fieldLabel}>EMAIL ADDRESS</Text>
+          <Text style={styles.email}>{email}</Text>
+
           <Text style={styles.fieldLabel}>DISPLAY NAME</Text>
-          <TextInput value={name} onChangeText={setName} placeholder="Enter your name" placeholderTextColor="#71869B" style={styles.input} />
-          <Pressable onPress={updateName} style={styles.primaryButton}><Text style={styles.primaryText}>Save name</Text></Pressable>
-        </View>
+          <TextInput
+            value={name}
+            onChangeText={setName}
+            placeholder="Enter your name"
+            placeholderTextColor="#71869B"
+            style={styles.input}
+          />
 
-        <View style={styles.section}>
-          <View style={styles.sectionHeading}><Ionicons name="car-sport-outline" size={21} color={colors.cyan} /><Text style={styles.sectionTitle}>My garage</Text></View>
-          <Text style={styles.fieldLabel}>ADD A VEHICLE</Text>
-          <TextInput value={vehicle} onChangeText={setVehicle} placeholder="e.g. Honda Civic 2009" placeholderTextColor="#71869B" style={styles.input} />
-          <Pressable onPress={addVehicle} style={[styles.secondaryButton, !vehicle.trim() && { opacity: 0.45 }]} disabled={!vehicle.trim()}><Ionicons name="add" size={18} color={colors.cyan} /><Text style={styles.secondaryText}>Add vehicle</Text></Pressable>
-          {vehicleList.length === 0 ? <Text style={styles.emptyText}>No vehicles added yet. Add one to start building your garage.</Text> :
-            vehicleList.map((item, index) => <View key={`${item}-${index}`} style={styles.vehicleRow}>
-              <View style={styles.vehicleIcon}><Ionicons name="car-outline" size={19} color={colors.cyan} /></View>
-              <Text style={styles.vehicleText}>{item}</Text>
-              <Pressable onPress={() => removeVehicle(item)} accessibilityLabel={`Remove ${item}`} style={styles.removeButton}><Ionicons name="close" size={18} color={colors.danger} /></Pressable>
-            </View>)}
-          {vehicleList.length > 0 && <Pressable onPress={resetVehicles} style={styles.clearButton}><Text style={styles.clearText}>Clear vehicle list</Text></Pressable>}
-        </View>
-
-        <View style={styles.section}>
-          <View style={styles.sectionHeading}><Ionicons name="storefront-outline" size={21} color={colors.cyan} /><Text style={styles.sectionTitle}>Parts stores</Text></View>
-          <Text style={styles.fieldHint}>Choose a store you commonly use.</Text>
-          <Pressable onPress={() => setShowStores(!showStores)} style={styles.storePicker}>
-            <Text style={styles.storeText}>{selectedStore || 'Select a parts store'}</Text>
-            <Ionicons name={showStores ? 'chevron-up' : 'chevron-down'} size={18} color={colors.muted} />
+          <Pressable
+            onPress={updateName}
+            disabled={saving}
+            style={styles.primaryButton}
+          >
+            <Text style={styles.primaryText}>
+              {saving ? 'Saving...' : 'Save name'}
+            </Text>
           </Pressable>
-          {showStores && partStores.map(store => <Pressable key={store} onPress={() => { setSelectedStore(store); setShowStores(false); }} style={styles.storeOption}><Text style={styles.storeOptionText}>{store}</Text></Pressable>)}
         </View>
 
-        <Pressable onPress={handleLogout} style={styles.logout}><Ionicons name="log-out-outline" size={18} color={colors.danger} /><Text style={styles.logoutText}>Reset local profile</Text></Pressable>
-        <Text style={styles.footer}>MECCAFIX • VEHICLE SUPPORT, MADE SIMPLER</Text>
+        <View style={styles.section}>
+          <View style={styles.sectionHeading}>
+            <Ionicons name="car-sport-outline" size={21} color={colors.cyan} />
+            <Text style={styles.sectionTitle}>My garage</Text>
+          </View>
+
+          <Text style={styles.fieldLabel}>ADD A VEHICLE</Text>
+
+          <TextInput
+            value={vehicle}
+            onChangeText={setVehicle}
+            placeholder="e.g. Honda Civic 2009"
+            placeholderTextColor="#71869B"
+            style={styles.input}
+          />
+
+          <Pressable
+            onPress={addVehicle}
+            style={styles.secondaryButton}
+            disabled={!vehicle.trim()}
+          >
+            <Ionicons name="add" size={18} color={colors.cyan} />
+            <Text style={styles.secondaryText}>Add vehicle</Text>
+          </Pressable>
+
+          {vehicleList.length === 0 ? (
+            <Text style={styles.emptyText}>
+              No vehicles added yet. Add one to start building your garage.
+            </Text>
+          ) : (
+            vehicleList.map((item, index) => (
+              <View key={`${item}-${index}`} style={styles.vehicleRow}>
+                <View style={styles.vehicleIcon}>
+                  <Ionicons name="car-outline" size={19} color={colors.cyan} />
+                </View>
+                <Text style={styles.vehicleText}>{item}</Text>
+                <Pressable
+                  onPress={() => removeVehicle(item)}
+                  accessibilityLabel={`Remove ${item}`}
+                  style={styles.removeButton}
+                >
+                  <Ionicons name="close" size={18} color={colors.danger} />
+                </Pressable>
+              </View>
+            ))
+          )}
+
+          {vehicleList.length > 0 && (
+            <Pressable onPress={resetVehicles} style={styles.clearButton}>
+              <Text style={styles.clearText}>Clear vehicle list</Text>
+            </Pressable>
+          )}
+        </View>
+
+        <View style={styles.section}>
+          <View style={styles.sectionHeading}>
+            <Ionicons name="storefront-outline" size={21} color={colors.cyan} />
+            <Text style={styles.sectionTitle}>Parts stores</Text>
+          </View>
+
+          <Text style={styles.fieldHint}>
+            Choose a store you commonly use.
+          </Text>
+
+          <Pressable
+            onPress={() => setShowStores(!showStores)}
+            style={styles.storePicker}
+          >
+            <Text style={styles.storeText}>
+              {selectedStore || 'Select a parts store'}
+            </Text>
+            <Ionicons
+              name={showStores ? 'chevron-up' : 'chevron-down'}
+              size={18}
+              color={colors.muted}
+            />
+          </Pressable>
+
+          {showStores &&
+            partStores.map(store => (
+              <Pressable
+                key={store}
+                onPress={async () => {
+                  setSelectedStore(store);
+                  setShowStores(false);
+                  await AsyncStorage.setItem('selectedStore', store);
+                }}
+                style={styles.storeOption}
+              >
+                <Text style={styles.storeOptionText}>{store}</Text>
+              </Pressable>
+            ))}
+        </View>
+
+        <Pressable onPress={handleLogout} style={styles.logout}>
+          <Ionicons name="log-out-outline" size={18} color={colors.danger} />
+          <Text style={styles.logoutText}>Sign out</Text>
+        </Pressable>
+
+        <Text style={styles.footer}>
+          MECCAFIX • VEHICLE SUPPORT, MADE SIMPLER
+        </Text>
       </ScrollView>
     </BackgroundWrapper>
   );
@@ -124,6 +327,7 @@ const styles = StyleSheet.create({
   sectionTitle: { color: colors.text, fontSize: 16, fontWeight: '800' },
   fieldLabel: { color: colors.muted, fontSize: 9, fontWeight: '800', letterSpacing: 1, marginBottom: 8 },
   fieldHint: { color: colors.muted, fontSize: 12, marginBottom: 10 },
+  email: { color: colors.text, fontSize: 13, marginBottom: 16 },
   input: { minHeight: 48, borderRadius: 12, paddingHorizontal: 13, backgroundColor: '#0A1929', borderWidth: 1, borderColor: colors.border, color: colors.text, marginBottom: 12 },
   primaryButton: { minHeight: 45, borderRadius: 12, backgroundColor: colors.blue, alignItems: 'center', justifyContent: 'center' },
   primaryText: { color: '#FFFFFF', fontSize: 13, fontWeight: '800' },
