@@ -157,6 +157,83 @@ app.get('/health', (_req, res) => {
   res.json({ ok: true, service: 'MeccaFix API' });
 });
 
+app.get('/', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader(
+    'Content-Security-Policy',
+    "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:;"
+  );
+
+  res.type('html').send(`<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MeccaFix</title>
+<style>
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  padding: 24px;
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #0B1A2A;
+  color: #fff;
+  font-family: Arial, sans-serif;
+}
+main {
+  width: 100%;
+  max-width: 440px;
+  padding: 30px;
+  border-radius: 20px;
+  background: #12283d;
+  text-align: center;
+}
+h1 { color: #39d5f0; margin-bottom: 10px; }
+p { color: #a9bacb; line-height: 1.6; }
+.status { color: #fff; font-weight: bold; }
+</style>
+</head>
+<body>
+<main>
+  <h1>MeccaFix</h1>
+  <p class="status" id="status">Welcome to MeccaFix.</p>
+  <p id="details">You can close this page and return to the MeccaFix app.</p>
+</main>
+<script>
+(() => {
+  const status = document.getElementById('status');
+  const details = document.getElementById('details');
+  const hash = new URLSearchParams(window.location.hash.slice(1));
+  const query = new URLSearchParams(window.location.search);
+  const error = hash.get('error_description') || query.get('error_description') || query.get('error');
+  const type = hash.get('type');
+
+  // Remove auth details from the visible URL and browser history.
+  if (window.location.hash || window.location.search) {
+    window.history.replaceState({}, document.title, window.location.pathname);
+  }
+
+  if (error) {
+    status.textContent = 'We could not confirm your email.';
+    details.textContent = error.replace(/\+/g, ' ') +
+      ' Return to MeccaFix and request a new confirmation email if needed.';
+  } else if (type === 'signup' || type === 'email_change') {
+    status.textContent = 'Your email has been confirmed!';
+    details.textContent = 'Your MeccaFix account is ready. Return to the app and sign in.';
+  } else {
+    status.textContent = 'Welcome to MeccaFix.';
+    details.textContent = 'This is the MeccaFix service page. To use the app, return to MeccaFix on your phone.';
+  }
+})();
+</script>
+</body>
+</html>`);
+});
+
+
 // PASSWORD RESET PAGE
 app.get('/reset-password', (_req, res) => {
   const supabaseUrl = process.env.SUPABASE_URL;
@@ -469,4 +546,3 @@ app.use((error, _req, res, _next) => {
 app.listen(port, '0.0.0.0', () => {
   console.log(`MeccaFix API listening on port ${port}`);
   });
-
