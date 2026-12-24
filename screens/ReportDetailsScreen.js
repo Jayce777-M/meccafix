@@ -11,15 +11,31 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
+import * as Print from 'expo-print';
 
 import BackgroundWrapper from '../components/BackgroundWrapper';
 import { colors } from '../theme';
 import { getReportById } from '../services/diagnosisHistory';
 
+const escapeHtml = (value) => {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#039;');
+};
+
+const formatHtmlText = (value) => {
+  return escapeHtml(value).replace(/\n/g, '<br>');
+};
+
 export default function ReportDetailsScreen({ route, navigation }) {
   const { reportId } = route.params || {};
+
   const [report, setReport] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [exporting, setExporting] = useState(false);
 
   const loadReport = useCallback(async () => {
     try {
@@ -66,6 +82,252 @@ export default function ReportDetailsScreen({ route, navigation }) {
     navigation.navigate('Text', {
       resumeReportId: report.id,
     });
+  };
+
+  const handleExportPDF = async () => {
+    if (!report || exporting) return;
+
+    try {
+      setExporting(true);
+
+      const messages = Array.isArray(report.messages)
+        ? report.messages
+        : [];
+
+      const conversationHtml = messages.length > 0
+        ? messages.map(message => `
+            <div class="message ${message.role === 'user' ? 'user' : 'assistant'}">
+              <div class="message-label">
+                ${message.role === 'user' ? 'YOU' : 'MECCAFIX AI'}
+              </div>
+              <div class="message-content">
+                ${formatHtmlText(message.content || '')}
+              </div>
+            </div>
+          `).join('')
+        : `
+            <div class="message assistant">
+              ${formatHtmlText(
+                report.reply || 'No diagnosis conversation was saved.'
+              )}
+            </div>
+          `;
+
+      const html = `
+        <!DOCTYPE html>
+        <html>
+        <head>
+          <meta charset="UTF-8" />
+          <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+          <style>
+            * { box-sizing: border-box; }
+
+            body {
+              font-family: Arial, Helvetica, sans-serif;
+              color: #172536;
+              padding: 30px;
+              line-height: 1.6;
+              font-size: 12px;
+            }
+
+            .brand {
+              color: #087EAA;
+              font-size: 27px;
+              font-weight: 800;
+              letter-spacing: 1px;
+            }
+
+            .brand-subtitle {
+              color: #64748b;
+              font-size: 10px;
+              letter-spacing: 2px;
+              text-transform: uppercase;
+            }
+
+            .divider {
+              height: 3px;
+              background: #087EAA;
+              margin: 20px 0;
+            }
+
+            h1 {
+              font-size: 23px;
+              color: #14263A;
+            }
+
+            .date {
+              color: #64748b;
+              font-size: 10px;
+              margin-bottom: 24px;
+            }
+
+            h2 {
+              font-size: 13px;
+              color: #087EAA;
+              text-transform: uppercase;
+              letter-spacing: 1px;
+              margin-top: 27px;
+              border-bottom: 1px solid #dce5ed;
+              padding-bottom: 7px;
+            }
+
+            .metadata {
+              background: #f2f6fa;
+              border: 1px solid #dce5ed;
+              border-radius: 8px;
+              padding: 15px;
+            }
+
+            .metadata-row { margin-bottom: 10px; }
+
+            .label {
+              color: #64748b;
+              font-size: 9px;
+              font-weight: bold;
+            }
+
+            .value {
+              color: #172536;
+              font-weight: bold;
+            }
+
+            .message {
+              border: 1px solid #dce5ed;
+              border-radius: 8px;
+              padding: 13px;
+              margin-bottom: 10px;
+              page-break-inside: avoid;
+            }
+
+            .message.user {
+              background: #edf6fc;
+              border-color: #c5dceb;
+            }
+
+            .message.assistant { background: #f7f9fb; }
+
+            .message-label {
+              font-size: 9px;
+              font-weight: bold;
+              color: #087EAA;
+              margin-bottom: 7px;
+            }
+
+            .message-content { overflow-wrap: break-word; }
+
+            .disclaimer {
+              background: #fff8e9;
+              border-left: 3px solid #d99a24;
+              padding: 12px;
+              margin-top: 25px;
+              font-size: 10px;
+              color: #684c17;
+            }
+
+            .footer {
+              margin-top: 30px;
+              border-top: 1px solid #dce5ed;
+              padding-top: 10px;
+              text-align: center;
+              color: #8492a3;
+              font-size: 9px;
+            }
+          </style>
+        </head>
+
+        <body>
+          <div class="brand">MECCAFIX</div>
+          <div class="brand-subtitle">Vehicle Diagnostic Report</div>
+
+          <div class="divider"></div>
+
+          <h1>${escapeHtml(report.title || 'Vehicle diagnosis')}</h1>
+
+          <div class="date">
+            Generated ${escapeHtml(formatDate(new Date().toISOString()))}
+          </div>
+
+          <h2>Report Information</h2>
+
+          <div class="metadata">
+            <div class="metadata-row">
+              <div class="label">Vehicle</div>
+              <div class="value">
+                ${escapeHtml(report.vehicle || 'Not specified')}
+              </div>
+            </div>
+
+            <div class="metadata-row">
+              <div class="label">Diagnosis Method</div>
+              <div class="value">
+                ${escapeHtml((report.method || 'text').toUpperCase())}
+              </div>
+            </div>
+
+            <div class="metadata-row">
+              <div class="label">Severity</div>
+              <div class="value">
+                ${escapeHtml(report.severity || 'Not assessed')}
+              </div>
+            </div>
+
+            <div class="metadata-row">
+              <div class="label">Original Report Date</div>
+              <div class="value">
+                ${escapeHtml(formatDate(report.createdAt))}
+              </div>
+            </div>
+          </div>
+
+          ${report.transcript ? `
+            <h2>Voice Transcription</h2>
+            <div class="message">
+              ${formatHtmlText(report.transcript)}
+            </div>
+          ` : ''}
+
+          ${report.input ? `
+            <h2>Original Description</h2>
+            <div class="message">
+              ${formatHtmlText(report.input)}
+            </div>
+          ` : ''}
+
+          <h2>Diagnosis Conversation</h2>
+
+          ${conversationHtml}
+
+          <div class="disclaimer">
+            <strong>Important Safety Notice</strong><br />
+            This report contains AI-generated guidance. It is not a substitute
+            for an inspection by a qualified mechanic. Always have safety-critical
+            vehicle issues inspected by a qualified professional.
+          </div>
+
+          <div class="footer">
+            Generated by MeccaFix | Vehicle Diagnostic Assistant
+          </div>
+        </body>
+        </html>
+      `;
+
+      // Open the native print dialog.
+      // Android users can select Save as PDF.
+      await Print.printAsync({
+        html,
+      });
+
+    } catch (error) {
+      console.error('PDF export failed:', error);
+
+      Alert.alert(
+        'Export failed',
+        error.message || 'Unable to generate your PDF report.'
+      );
+    } finally {
+      setExporting(false);
+    }
   };
 
   if (loading) {
@@ -145,6 +407,38 @@ export default function ReportDetailsScreen({ route, navigation }) {
           />
         </Pressable>
 
+        <Pressable
+          style={({ pressed }) => [
+            styles.exportButton,
+            pressed && styles.pressed,
+            exporting && styles.disabledButton,
+          ]}
+          onPress={handleExportPDF}
+          disabled={exporting}
+        >
+          {exporting ? (
+            <ActivityIndicator color="#FFFFFF" />
+          ) : (
+            <Ionicons
+              name="document-text-outline"
+              size={20}
+              color="#FFFFFF"
+            />
+          )}
+
+          <Text style={styles.exportButtonText}>
+            {exporting ? 'Opening PDF...' : 'Export Diagnosis as PDF'}
+          </Text>
+
+          {!exporting && (
+            <Ionicons
+              name="download-outline"
+              size={19}
+              color="#FFFFFF"
+            />
+          )}
+        </Pressable>
+
         <View style={styles.metadataCard}>
           <View style={styles.metadataRow}>
             <Ionicons
@@ -208,7 +502,9 @@ export default function ReportDetailsScreen({ route, navigation }) {
           <View style={styles.section}>
             <Text style={styles.sectionTitle}>ORIGINAL DESCRIPTION</Text>
             <View style={styles.messageCard}>
-              <Text style={styles.messageText}>{report.input}</Text>
+              <Text style={styles.messageText}>
+                {report.input}
+              </Text>
             </View>
           </View>
         ) : null}
@@ -319,6 +615,26 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '800',
     flex: 1,
+  },
+  exportButton: {
+    minHeight: 54,
+    borderRadius: 16,
+    backgroundColor: '#087EAA',
+    paddingHorizontal: 16,
+    marginTop: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  exportButtonText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '800',
+    flex: 1,
+  },
+  disabledButton: {
+    opacity: 0.65,
   },
   pressed: {
     opacity: 0.8,
