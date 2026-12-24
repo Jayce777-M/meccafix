@@ -1,5 +1,5 @@
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
@@ -14,13 +14,26 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import BackgroundWrapper from '../components/BackgroundWrapper';
 import { colors } from '../theme';
 import { supabase } from '../services/supabase';
+import {
+  getAllVehicles,
+  saveVehicle,
+  updateVehicle,
+  deleteVehicle,
+} from '../services/vehicleProfiles';
 
 export default function SettingsScreen() {
   const [name, setName] = useState('');
   const [savedName, setSavedName] = useState('');
   const [email, setEmail] = useState('');
-  const [vehicle, setVehicle] = useState('');
-  const [vehicleList, setVehicleList] = useState([]);
+
+  const [vehicles, setVehicles] = useState([]);
+  const [nickname, setNickname] = useState('');
+  const [year, setYear] = useState('');
+  const [make, setMake] = useState('');
+  const [model, setModel] = useState('');
+  const [mileage, setMileage] = useState('');
+  const [editingId, setEditingId] = useState(null);
+
   const [selectedStore, setSelectedStore] = useState('');
   const [showStores, setShowStores] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -32,6 +45,65 @@ export default function SettingsScreen() {
     'NAPA Auto Parts',
     'Pep Boys',
   ];
+
+  const loadVehicles = useCallback(async () => {
+    try {
+      let storedVehicles = await getAllVehicles();
+
+      // Migrate vehicles saved by the previous basic garage.
+      const legacyVehicles = await AsyncStorage.getItem('vehicleList');
+
+      if (legacyVehicles) {
+        const oldList = JSON.parse(legacyVehicles);
+
+        if (Array.isArray(oldList) && oldList.length > 0) {
+          const migrated = [];
+
+          for (const oldVehicle of oldList) {
+            const exists = storedVehicles.some(
+              item =>
+                `${item.year} ${item.make} ${item.model}`.toLowerCase() ===
+                String(oldVehicle).toLowerCase()
+            );
+
+            if (!exists && typeof oldVehicle === 'string') {
+              const match = oldVehicle.match(
+                /^(?:(\d{4})\s+)?(.+)$/
+              );
+
+              migrated.push({
+                year: match?.[1] || '',
+                make: '',
+                model: match?.[2] || oldVehicle,
+                nickname: '',
+                mileage: '',
+              });
+            }
+          }
+
+          // Keep old entries with incomplete details visible for now.
+          for (const item of migrated) {
+            storedVehicles.push({
+              id: `legacy-${Date.now()}-${Math.random()}`,
+              ...item,
+              createdAt: new Date().toISOString(),
+              updatedAt: new Date().toISOString(),
+            });
+          }
+
+          await AsyncStorage.setItem(
+            '@meccafix/vehicle_profiles',
+            JSON.stringify(storedVehicles)
+          );
+          await AsyncStorage.removeItem('vehicleList');
+        }
+      }
+
+      setVehicles(storedVehicles);
+    } catch (error) {
+      console.warn('Could not load vehicles:', error.message);
+    }
+  }, []);
 
   useEffect(() => {
     const loadData = async () => {
@@ -50,23 +122,20 @@ export default function SettingsScreen() {
           setEmail(user.email || '');
         }
 
-        const storedVehicles = await AsyncStorage.getItem('vehicleList');
         const storedStore = await AsyncStorage.getItem('selectedStore');
-
-        if (storedVehicles) {
-          setVehicleList(JSON.parse(storedVehicles));
-        }
 
         if (storedStore) {
           setSelectedStore(storedStore);
         }
+
+        await loadVehicles();
       } catch (error) {
         console.warn('Could not load settings:', error.message);
       }
     };
 
     loadData();
-  }, []);
+  }, [loadVehicles]);
 
   const updateName = async () => {
     if (!name.trim()) {
@@ -96,37 +165,90 @@ export default function SettingsScreen() {
     }
   };
 
-  const addVehicle = async () => {
-    const value = vehicle.trim();
+  const resetVehicleForm = () => {
+    setNickname('');
+    setYear('');
+    setMake('');
+    setModel('');
+    setMileage('');
+    setEditingId(null);
+  };
 
-    if (!value) return;
-
-    if (
-      vehicleList.some(
-        item => item.toLowerCase() === value.toLowerCase()
-      )
-    ) {
-      Alert.alert('Already added', 'That vehicle is already in your garage.');
+  const handleSaveVehicle = async () => {
+    if (!year.trim() || !make.trim() || !model.trim()) {
+      Alert.alert(
+        'Missing information',
+        'Please enter the vehicle year, make, and model.'
+      );
       return;
     }
 
-    const updated = [...vehicleList, value];
+    if (!/^\d{4}$/.test(year.trim())) {
+      Alert.alert('Invalid year', 'Please enter a four-digit vehicle year.');
+      return;
+    }
 
-    setVehicleList(updated);
-    setVehicle('');
+    setSaving(true);
 
-    await AsyncStorage.setItem('vehicleList', JSON.stringify(updated));
+    try {
+      const vehicleData = {
+        nickname,
+        year,
+        make,
+        model,
+        mileage,
+      };
+
+      if (editingId) {
+        await updateVehicle(editingId, vehicleData);
+        Alert.alert('Vehicle updated', 'Your vehicle details have been saved.');
+      } else {
+        await saveVehicle(vehicleData);
+        Alert.alert('Vehicle added', 'Your vehicle has been added to your garage.');
+      }
+
+      resetVehicleForm();
+      await loadVehicles();
+    } catch (error) {
+      Alert.alert('Could not save vehicle', error.message);
+    } finally {
+      setSaving(false);
+    }
   };
 
-  const removeVehicle = async value => {
-    const updated = vehicleList.filter(item => item !== value);
-
-    setVehicleList(updated);
-
-    await AsyncStorage.setItem('vehicleList', JSON.stringify(updated));
+  const handleEditVehicle = vehicle => {
+    setEditingId(vehicle.id);
+    setNickname(vehicle.nickname || '');
+    setYear(vehicle.year || '');
+    setMake(vehicle.make || '');
+    setModel(vehicle.model || '');
+    setMileage(vehicle.mileage || '');
   };
 
-  const resetVehicles = () =>
+  const handleDeleteVehicle = vehicle => {
+    Alert.alert(
+      'Remove vehicle?',
+      `Remove ${vehicle.year} ${vehicle.make} ${vehicle.model} from your garage?`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Remove',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await deleteVehicle(vehicle.id);
+              if (editingId === vehicle.id) resetVehicleForm();
+              await loadVehicles();
+            } catch (error) {
+              Alert.alert('Delete failed', error.message);
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  const resetVehicles = () => {
     Alert.alert(
       'Clear garage?',
       'This will remove all saved vehicles from this device.',
@@ -136,12 +258,20 @@ export default function SettingsScreen() {
           text: 'Clear vehicles',
           style: 'destructive',
           onPress: async () => {
-            await AsyncStorage.removeItem('vehicleList');
-            setVehicleList([]);
+            try {
+              for (const vehicle of vehicles) {
+                await deleteVehicle(vehicle.id);
+              }
+              resetVehicleForm();
+              await loadVehicles();
+            } catch (error) {
+              Alert.alert('Could not clear garage', error.message);
+            }
           },
         },
       ]
     );
+  };
 
   const handleLogout = () => {
     Alert.alert(
@@ -215,50 +345,139 @@ export default function SettingsScreen() {
             <Text style={styles.sectionTitle}>My garage</Text>
           </View>
 
-          <Text style={styles.fieldLabel}>ADD A VEHICLE</Text>
+          <Text style={styles.fieldHint}>
+            Save your vehicles so MeccaFix can keep their details organized.
+          </Text>
 
+          <Text style={styles.fieldLabel}>VEHICLE NICKNAME (OPTIONAL)</Text>
           <TextInput
-            value={vehicle}
-            onChangeText={setVehicle}
-            placeholder="e.g. Honda Civic 2009"
+            value={nickname}
+            onChangeText={setNickname}
+            placeholder="e.g. My daily driver"
             placeholderTextColor="#71869B"
             style={styles.input}
           />
 
+          <Text style={styles.fieldLabel}>YEAR</Text>
+          <TextInput
+            value={year}
+            onChangeText={setYear}
+            placeholder="e.g. 2009"
+            placeholderTextColor="#71869B"
+            keyboardType="numeric"
+            maxLength={4}
+            style={styles.input}
+          />
+
+          <Text style={styles.fieldLabel}>MAKE</Text>
+          <TextInput
+            value={make}
+            onChangeText={setMake}
+            placeholder="e.g. Honda"
+            placeholderTextColor="#71869B"
+            style={styles.input}
+          />
+
+          <Text style={styles.fieldLabel}>MODEL</Text>
+          <TextInput
+            value={model}
+            onChangeText={setModel}
+            placeholder="e.g. Pilot"
+            placeholderTextColor="#71869B"
+            style={styles.input}
+          />
+
+          <Text style={styles.fieldLabel}>CURRENT MILEAGE (OPTIONAL)</Text>
+          <TextInput
+            value={mileage}
+            onChangeText={setMileage}
+            placeholder="e.g. 145000"
+            placeholderTextColor="#71869B"
+            keyboardType="numeric"
+            style={styles.input}
+          />
+
           <Pressable
-            onPress={addVehicle}
+            onPress={handleSaveVehicle}
             style={styles.secondaryButton}
-            disabled={!vehicle.trim()}
+            disabled={saving}
           >
-            <Ionicons name="add" size={18} color={colors.cyan} />
-            <Text style={styles.secondaryText}>Add vehicle</Text>
+            <Ionicons
+              name={editingId ? 'save-outline' : 'add'}
+              size={18}
+              color={colors.cyan}
+            />
+            <Text style={styles.secondaryText}>
+              {saving
+                ? 'Saving...'
+                : editingId
+                  ? 'Update vehicle'
+                  : 'Add vehicle'}
+            </Text>
           </Pressable>
 
-          {vehicleList.length === 0 ? (
+          {editingId && (
+            <Pressable onPress={resetVehicleForm} style={styles.cancelButton}>
+              <Text style={styles.cancelText}>Cancel editing</Text>
+            </Pressable>
+          )}
+
+          <View style={styles.garageDivider} />
+
+          <Text style={styles.garageHeading}>
+            SAVED VEHICLES ({vehicles.length})
+          </Text>
+
+          {vehicles.length === 0 ? (
             <Text style={styles.emptyText}>
-              No vehicles added yet. Add one to start building your garage.
+              Your garage is empty. Add your first vehicle above.
             </Text>
           ) : (
-            vehicleList.map((item, index) => (
-              <View key={`${item}-${index}`} style={styles.vehicleRow}>
+            vehicles.map(item => (
+              <View key={item.id} style={styles.vehicleRow}>
                 <View style={styles.vehicleIcon}>
-                  <Ionicons name="car-outline" size={19} color={colors.cyan} />
+                  <Ionicons name="car-outline" size={20} color={colors.cyan} />
                 </View>
-                <Text style={styles.vehicleText}>{item}</Text>
+
+                <View style={styles.vehicleInfo}>
+                  <Text style={styles.vehicleText}>
+                    {[item.year, item.make, item.model].filter(Boolean).join(' ') ||
+                      'Vehicle details incomplete'}
+                  </Text>
+
+                  {!!item.nickname && (
+                    <Text style={styles.vehicleSubtext}>{item.nickname}</Text>
+                  )}
+
+                  {!!item.mileage && (
+                    <Text style={styles.vehicleSubtext}>
+                      {Number(item.mileage).toLocaleString()} miles
+                    </Text>
+                  )}
+                </View>
+
                 <Pressable
-                  onPress={() => removeVehicle(item)}
-                  accessibilityLabel={`Remove ${item}`}
-                  style={styles.removeButton}
+                  onPress={() => handleEditVehicle(item)}
+                  accessibilityLabel={`Edit ${item.make} ${item.model}`}
+                  style={styles.actionButton}
                 >
-                  <Ionicons name="close" size={18} color={colors.danger} />
+                  <Ionicons name="create-outline" size={19} color={colors.cyan} />
+                </Pressable>
+
+                <Pressable
+                  onPress={() => handleDeleteVehicle(item)}
+                  accessibilityLabel={`Remove ${item.make} ${item.model}`}
+                  style={styles.actionButton}
+                >
+                  <Ionicons name="trash-outline" size={18} color={colors.danger} />
                 </Pressable>
               </View>
             ))
           )}
 
-          {vehicleList.length > 0 && (
+          {vehicles.length > 0 && (
             <Pressable onPress={resetVehicles} style={styles.clearButton}>
-              <Text style={styles.clearText}>Clear vehicle list</Text>
+              <Text style={styles.clearText}>Clear all vehicles</Text>
             </Pressable>
           )}
         </View>
@@ -326,18 +545,24 @@ const styles = StyleSheet.create({
   sectionHeading: { flexDirection: 'row', alignItems: 'center', gap: 9, marginBottom: 18 },
   sectionTitle: { color: colors.text, fontSize: 16, fontWeight: '800' },
   fieldLabel: { color: colors.muted, fontSize: 9, fontWeight: '800', letterSpacing: 1, marginBottom: 8 },
-  fieldHint: { color: colors.muted, fontSize: 12, marginBottom: 10 },
+  fieldHint: { color: colors.muted, fontSize: 12, marginBottom: 12, lineHeight: 18 },
   email: { color: colors.text, fontSize: 13, marginBottom: 16 },
   input: { minHeight: 48, borderRadius: 12, paddingHorizontal: 13, backgroundColor: '#0A1929', borderWidth: 1, borderColor: colors.border, color: colors.text, marginBottom: 12 },
   primaryButton: { minHeight: 45, borderRadius: 12, backgroundColor: colors.blue, alignItems: 'center', justifyContent: 'center' },
   primaryText: { color: '#FFFFFF', fontSize: 13, fontWeight: '800' },
-  secondaryButton: { minHeight: 44, borderRadius: 12, borderWidth: 1, borderColor: '#28618A', backgroundColor: '#123653', alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 6 },
+  secondaryButton: { minHeight: 44, borderRadius: 12, borderWidth: 1, borderColor: '#28618A', backgroundColor: '#123653', alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 6, marginTop: 4 },
   secondaryText: { color: colors.cyan, fontSize: 13, fontWeight: '800' },
-  emptyText: { color: colors.muted, fontSize: 12, lineHeight: 18, marginTop: 14 },
+  cancelButton: { alignSelf: 'center', padding: 12 },
+  cancelText: { color: colors.muted, fontSize: 12, fontWeight: '700' },
+  garageDivider: { height: 1, backgroundColor: colors.border, marginVertical: 18 },
+  garageHeading: { color: colors.muted, fontSize: 10, fontWeight: '800', letterSpacing: 1, marginBottom: 8 },
+  emptyText: { color: colors.muted, fontSize: 12, lineHeight: 18, marginTop: 8 },
   vehicleRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 11, borderBottomWidth: 1, borderBottomColor: colors.border },
-  vehicleIcon: { width: 34, height: 34, borderRadius: 10, backgroundColor: '#153B58', alignItems: 'center', justifyContent: 'center', marginRight: 10 },
-  vehicleText: { color: colors.text, fontSize: 13, fontWeight: '600', flex: 1 },
-  removeButton: { padding: 7 },
+  vehicleIcon: { width: 36, height: 36, borderRadius: 10, backgroundColor: '#153B58', alignItems: 'center', justifyContent: 'center', marginRight: 10 },
+  vehicleInfo: { flex: 1 },
+  vehicleText: { color: colors.text, fontSize: 13, fontWeight: '700' },
+  vehicleSubtext: { color: colors.muted, fontSize: 11, marginTop: 3 },
+  actionButton: { padding: 8 },
   clearButton: { alignSelf: 'flex-start', paddingTop: 15 },
   clearText: { color: colors.danger, fontSize: 12, fontWeight: '700' },
   storePicker: { minHeight: 48, borderRadius: 12, paddingHorizontal: 13, backgroundColor: '#0A1929', borderWidth: 1, borderColor: colors.border, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
