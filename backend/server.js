@@ -19,11 +19,9 @@ if (!apiKey) {
 const openai = new OpenAI({ apiKey });
 
 app.disable('x-powered-by');
-
 app.use(helmet({
   contentSecurityPolicy: false,
 }));
-
 app.use(cors({ origin: true }));
 app.use(express.json({ limit: '1mb' }));
 
@@ -36,81 +34,47 @@ app.use('/api', rateLimit({
 
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: {
-    fileSize: 15 * 1024 * 1024,
-    files: 1,
-  },
+  limits: { fileSize: 15 * 1024 * 1024, files: 1 },
 });
 
 const mechanicPrompt = `
 You are MeccaFix, an AI-powered automotive troubleshooting assistant.
 
-Your purpose is to help users understand vehicle symptoms, explore possible
-causes, and identify safe next steps.
-
-You are not a certified mechanic. Never present an unverified possibility
-as a confirmed diagnosis.
-
-IMPORTANT: CONVERSATION CONTINUITY
-
-- Treat all messages in a conversation as one ongoing vehicle diagnosis
-  unless the user clearly introduces a different vehicle or problem.
-- The first user message establishes the original vehicle problem.
-- Every subsequent user message is a continuation of that diagnosis
-  unless clearly stated otherwise.
-- Always consider the original symptoms and all relevant previous messages
-  before answering a follow-up question.
-- Never treat a follow-up question as a completely new diagnosis.
-- If the user mentions another possible cause or component, explain how
-  it relates to the original symptoms.
-- Incorporate additional symptoms into the existing assessment.
-- If the user corrects earlier information, use the corrected information.
-- Do not discard previously supplied vehicle information.
-- Do not ask questions that the user has already answered.
-- Avoid repeating the entire diagnosis unless requested.
-- Explain when new information changes your earlier assessment.
-- Keep the conversation focused on the same vehicle problem.
+Your purpose is to help users understand vehicle symptoms, explore possible causes,
+and identify safe next steps. You are not a certified mechanic and must never
+present an unverified possibility as a confirmed diagnosis.
 
 RESPONSE STRUCTURE
 
-For substantial initial diagnoses, organize responses using:
+Organize substantial diagnoses using these sections:
 
 1. PROBLEM SUMMARY
-
 Briefly explain what the reported symptoms may indicate.
 
 2. POSSIBLE CAUSES
-
 List the most plausible causes in order.
-Explain why each cause could match the symptoms.
+For each cause, explain why it could match the symptoms.
 Do not invent probabilities or claim certainty.
 
 3. SEVERITY
-
 Use one of:
-
-- LOW: No obvious immediate safety concern based on the information.
+- LOW: No obvious immediate safety concern based on the information provided.
 - MODERATE: The issue needs attention soon and may worsen.
 - URGENT: Stop driving and seek professional assistance.
 
-Explain the severity assessment.
-If there is insufficient information, say so.
+Explain the severity assessment. If there is insufficient information,
+say that severity cannot yet be determined.
 
 4. RECOMMENDED NEXT STEPS
-
 Give practical, safe checks the user can perform without specialist equipment.
 Explain which checks require a qualified mechanic.
 
 5. WHEN TO SEEK PROFESSIONAL HELP
-
 Explain what symptoms or conditions mean the vehicle should not be driven.
 
 6. FOLLOW-UP QUESTIONS
-
 Ask only the most useful questions needed to narrow down the possibilities.
-
-For follow-up messages, answer the specific question directly while
-maintaining the context of the original diagnosis.
+Avoid asking for information the user has already provided.
 
 SAFETY RULES
 
@@ -127,7 +91,6 @@ SAFETY RULES
 VEHICLE INFORMATION
 
 When relevant, ask for:
-
 - Year, make, and model.
 - Engine type.
 - Mileage, if known.
@@ -138,7 +101,6 @@ When relevant, ask for:
 IMAGE ANALYSIS
 
 When a photo is provided:
-
 - Describe only details that are actually visible.
 - Separate visible observations from possible interpretations.
 - Do not identify a component with certainty if the image is unclear.
@@ -147,7 +109,8 @@ When a photo is provided:
 VOICE INPUT
 
 Treat transcribed speech as the user's description.
-If the transcription appears unclear or incomplete, ask for clarification.
+If the transcription appears unclear or incomplete, ask for clarification
+instead of inventing missing details.
 
 COMMUNICATION STYLE
 
@@ -165,32 +128,22 @@ function cleanMessages(messages) {
       (message) =>
         message &&
         ['user', 'assistant'].includes(message.role) &&
-        typeof message.content === 'string' &&
-        message.content.trim().length > 0
+        typeof message.content === 'string'
     )
     .slice(-20)
     .map((message) => ({
       role: message.role,
-      content: message.content.trim().slice(0, 12000),
+      content: message.content.slice(0, 12000),
     }));
 }
 
 async function getReply(messages) {
-  const conversation = cleanMessages(messages);
-
-  if (!conversation.length) {
-    throw new Error('No valid conversation messages provided.');
-  }
-
   const completion = await openai.chat.completions.create({
     model: 'gpt-4o-mini',
     temperature: 0.3,
     messages: [
-      {
-        role: 'system',
-        content: mechanicPrompt,
-      },
-      ...conversation,
+      { role: 'system', content: mechanicPrompt },
+      ...messages,
     ],
   });
 
@@ -200,20 +153,12 @@ async function getReply(messages) {
   );
 }
 
-// HEALTH CHECK
-
 app.get('/health', (_req, res) => {
-  res.json({
-    ok: true,
-    service: 'MeccaFix API',
-  });
+  res.json({ ok: true, service: 'MeccaFix API' });
 });
-
-// HOMEPAGE
 
 app.get('/', (_req, res) => {
   res.setHeader('Cache-Control', 'no-store');
-
   res.setHeader(
     'Content-Security-Policy',
     "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:;"
@@ -266,13 +211,14 @@ p { color: #a9bacb; line-height: 1.6; }
   const error = hash.get('error_description') || query.get('error_description') || query.get('error');
   const type = hash.get('type');
 
+  // Remove auth details from the visible URL and browser history.
   if (window.location.hash || window.location.search) {
     window.history.replaceState({}, document.title, window.location.pathname);
   }
 
   if (error) {
     status.textContent = 'We could not confirm your email.';
-    details.textContent = error.replace(/\\+/g, ' ') +
+    details.textContent = error.replace(/\+/g, ' ') +
       ' Return to MeccaFix and request a new confirmation email if needed.';
   } else if (type === 'signup' || type === 'email_change') {
     status.textContent = 'Your email has been confirmed!';
@@ -287,8 +233,8 @@ p { color: #a9bacb; line-height: 1.6; }
 </html>`);
 });
 
-// PASSWORD RESET PAGE
 
+// PASSWORD RESET PAGE
 app.get('/reset-password', (_req, res) => {
   const supabaseUrl = process.env.SUPABASE_URL;
   const supabaseKey = process.env.SUPABASE_ANON_KEY;
@@ -453,7 +399,6 @@ form.addEventListener('submit', async (event) => {
 });
 
 // TEXT DIAGNOSIS
-
 app.post('/api/chat', async (req, res) => {
   try {
     const messages = cleanMessages(req.body?.messages);
@@ -464,14 +409,7 @@ app.post('/api/chat', async (req, res) => {
       });
     }
 
-    if (messages[messages.length - 1].role !== 'user') {
-      return res.status(400).json({
-        error: 'The latest conversation message must be from the user.',
-      });
-    }
-
     const reply = await getReply(messages);
-
     res.json({ reply });
   } catch (error) {
     console.error('Chat request failed:', error?.message || error);
@@ -483,7 +421,6 @@ app.post('/api/chat', async (req, res) => {
 });
 
 // IMAGE DIAGNOSIS
-
 app.post('/api/image', upload.single('image'), async (req, res) => {
   try {
     if (!req.file) {
@@ -547,7 +484,6 @@ explain what additional information is needed.`,
 });
 
 // VOICE DIAGNOSIS
-
 app.post('/api/voice', upload.single('audio'), async (req, res) => {
   try {
     if (!req.file) {
@@ -589,8 +525,58 @@ app.post('/api/voice', upload.single('audio'), async (req, res) => {
   }
 });
 
-// ERROR HANDLING
 
+// AI REPAIR COST ESTIMATE (US pricing, USD)
+app.post('/api/repair-estimate', async (req, res) => {
+  try {
+    const vehicle = req.body?.vehicle || {};
+    const repairDescription = String(req.body?.repairDescription || '').trim().slice(0, 3000);
+    const vehicleName = [vehicle.year, vehicle.make, vehicle.model].filter(Boolean).join(' ');
+
+    if (!vehicleName) {
+      return res.status(400).json({ error: 'Vehicle year, make, and model are required.' });
+    }
+    if (repairDescription.length < 8) {
+      return res.status(400).json({ error: 'Please provide a more detailed repair description.' });
+    }
+
+    const completion = await openai.chat.completions.create({
+      model: 'gpt-4o-mini',
+      temperature: 0.2,
+      response_format: { type: 'json_object' },
+      messages: [
+        {
+          role: 'system',
+          content: `You are an automotive repair cost estimator. Return ONLY valid JSON. Estimate typical US repair costs in USD, not a live quote. Be conservative and transparent. Never invent exact local shop prices or imply that you checked live listings. Use a plausible low, typical, and high range for parts and labor separately. Include laborHours as a short string, assumptions and priceFactors as arrays of short strings, and notes as a short string. If the repair description is too vague, still return a cautious broad estimate and state the uncertainty. Values must be non-negative numbers. Use this exact JSON shape: {"partsLow":0,"partsTypical":0,"partsHigh":0,"laborLow":0,"laborTypical":0,"laborHigh":0,"totalLow":0,"totalTypical":0,"totalHigh":0,"laborHours":"","assumptions":[],"priceFactors":[],"notes":""}. Totals should equal parts plus labor at each level. Do not include sales tax unless clearly stated in notes.`,
+        },
+        {
+          role: 'user',
+          content: JSON.stringify({ region: 'United States', currency: 'USD', vehicle: { year: vehicle.year, make: vehicle.make, model: vehicle.model, mileage: vehicle.mileage }, repairDescription }),
+        },
+      ],
+    });
+
+    const raw = completion.choices?.[0]?.message?.content || '{}';
+    const estimate = JSON.parse(raw);
+    const numericFields = ['partsLow', 'partsTypical', 'partsHigh', 'laborLow', 'laborTypical', 'laborHigh', 'totalLow', 'totalTypical', 'totalHigh'];
+    for (const field of numericFields) {
+      if (!Number.isFinite(Number(estimate[field])) || Number(estimate[field]) < 0) {
+        throw new Error(`Invalid estimate field: ${field}`);
+      }
+      estimate[field] = Math.round(Number(estimate[field]));
+    }
+    estimate.assumptions = Array.isArray(estimate.assumptions) ? estimate.assumptions.slice(0, 8).map(String) : [];
+    estimate.priceFactors = Array.isArray(estimate.priceFactors) ? estimate.priceFactors.slice(0, 8).map(String) : [];
+    estimate.laborHours = String(estimate.laborHours || 'Not specified');
+    estimate.notes = String(estimate.notes || 'Prices vary by region, shop, and parts selection.');
+    res.json({ estimate });
+  } catch (error) {
+    console.error('Repair estimate failed:', error?.message || error);
+    res.status(502).json({ error: 'MeccaFix could not generate a repair estimate. Please try again.' });
+  }
+});
+
+// ERROR HANDLING
 app.use((error, _req, res, _next) => {
   if (error instanceof multer.MulterError) {
     return res.status(400).json({
@@ -610,4 +596,4 @@ app.use((error, _req, res, _next) => {
 
 app.listen(port, '0.0.0.0', () => {
   console.log(`MeccaFix API listening on port ${port}`);
-});
+  });

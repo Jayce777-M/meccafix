@@ -22,6 +22,7 @@ import {
   updateDiagnosisReport,
   getReportById,
 } from '../services/diagnosisHistory';
+import { getAllVehicles } from '../services/vehicleProfiles';
 
 export default function TextInputScreen({ route }) {
   const resumeReportId = route?.params?.resumeReportId;
@@ -34,7 +35,36 @@ export default function TextInputScreen({ route }) {
   const [isResuming, setIsResuming] = useState(false);
   const [reportTitle, setReportTitle] = useState('');
 
-  const loadSavedConversation = useCallback(async (id) => {
+  const [vehicles, setVehicles] = useState([]);
+  const [selectedVehicleId, setSelectedVehicleId] = useState(null);
+  const [showVehicles, setShowVehicles] = useState(false);
+  const [vehiclesLoading, setVehiclesLoading] = useState(true);
+
+  const selectedVehicle =
+    vehicles.find(vehicle => vehicle.id === selectedVehicleId) || null;
+
+  const vehicleLabel = vehicle =>
+    [vehicle.year, vehicle.make, vehicle.model]
+      .filter(Boolean)
+      .join(' ');
+
+  const loadVehicles = useCallback(async () => {
+    try {
+      setVehiclesLoading(true);
+      const savedVehicles = await getAllVehicles();
+      setVehicles(savedVehicles);
+    } catch (error) {
+      console.error('Could not load vehicles:', error);
+    } finally {
+      setVehiclesLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadVehicles();
+  }, [loadVehicles]);
+
+  const loadSavedConversation = useCallback(async id => {
     if (!id) return;
 
     try {
@@ -60,6 +90,14 @@ export default function TextInputScreen({ route }) {
       setChatMessages(savedMessages);
       setDescription('');
       setUserMessage('');
+
+      const savedVehicleId =
+        savedReport.vehicleId ||
+        (typeof savedReport.vehicle === 'object'
+          ? savedReport.vehicle?.id
+          : null);
+
+      setSelectedVehicleId(savedVehicleId || null);
     } catch (error) {
       console.error('Resume diagnosis error:', error);
 
@@ -110,6 +148,13 @@ export default function TextInputScreen({ route }) {
         messages: completedMessages,
         reply,
         severity: 'Not assessed',
+
+        vehicleId: selectedVehicle?.id || null,
+        vehicleName: selectedVehicle
+          ? vehicleLabel(selectedVehicle)
+          : '',
+        vehicleNickname: selectedVehicle?.nickname || '',
+        vehicleMileage: selectedVehicle?.mileage || '',
       });
 
       setReportId(savedReport.id);
@@ -197,6 +242,155 @@ export default function TextInputScreen({ route }) {
 
           {!reportId && (
             <>
+              <View style={styles.vehicleCard}>
+                <View style={styles.vehicleHeader}>
+                  <Ionicons
+                    name="car-sport-outline"
+                    size={21}
+                    color={colors.cyan}
+                  />
+                  <Text style={styles.vehicleHeading}>
+                    WHICH VEHICLE?
+                  </Text>
+                </View>
+
+                <Text style={styles.vehicleHint}>
+                  Select the vehicle you want MeccaFix to diagnose.
+                </Text>
+
+                {vehiclesLoading ? (
+                  <View style={styles.vehicleLoading}>
+                    <ActivityIndicator color={colors.cyan} />
+                    <Text style={styles.vehicleHint}>
+                      Loading your garage...
+                    </Text>
+                  </View>
+                ) : vehicles.length === 0 ? (
+                  <View style={styles.noVehicles}>
+                    <Ionicons
+                      name="information-circle-outline"
+                      size={18}
+                      color={colors.muted}
+                    />
+                    <Text style={styles.noVehiclesText}>
+                      You haven't added a vehicle yet. You can still continue
+                      without selecting one.
+                    </Text>
+                  </View>
+                ) : (
+                  <>
+                    <Pressable
+                      onPress={() => setShowVehicles(!showVehicles)}
+                      style={styles.vehiclePicker}
+                    >
+                      <View style={styles.selectedVehicleInfo}>
+                        <Ionicons
+                          name="car-outline"
+                          size={20}
+                          color={colors.cyan}
+                        />
+
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.selectedVehicleText}>
+                            {selectedVehicle
+                              ? vehicleLabel(selectedVehicle)
+                              : 'Select a saved vehicle'}
+                          </Text>
+
+                          {!!selectedVehicle?.nickname && (
+                            <Text style={styles.vehicleNickname}>
+                              {selectedVehicle.nickname}
+                            </Text>
+                          )}
+                        </View>
+                      </View>
+
+                      <Ionicons
+                        name={showVehicles ? 'chevron-up' : 'chevron-down'}
+                        size={19}
+                        color={colors.muted}
+                      />
+                    </Pressable>
+
+                    {showVehicles && (
+                      <View style={styles.vehicleOptions}>
+                        {vehicles.map(vehicle => {
+                          const isSelected =
+                            vehicle.id === selectedVehicleId;
+
+                          return (
+                            <Pressable
+                              key={vehicle.id}
+                              onPress={() => {
+                                setSelectedVehicleId(vehicle.id);
+                                setShowVehicles(false);
+                              }}
+                              style={[
+                                styles.vehicleOption,
+                                isSelected && styles.vehicleOptionSelected,
+                              ]}
+                            >
+                              <View style={styles.vehicleOptionInfo}>
+                                <Ionicons
+                                  name="car-outline"
+                                  size={19}
+                                  color={colors.cyan}
+                                />
+
+                                <View style={{ flex: 1 }}>
+                                  <Text style={styles.vehicleOptionText}>
+                                    {vehicleLabel(vehicle)}
+                                  </Text>
+
+                                  {!!vehicle.nickname && (
+                                    <Text style={styles.vehicleNickname}>
+                                      {vehicle.nickname}
+                                    </Text>
+                                  )}
+                                </View>
+                              </View>
+
+                              {isSelected && (
+                                <Ionicons
+                                  name="checkmark-circle"
+                                  size={19}
+                                  color={colors.cyan}
+                                />
+                              )}
+                            </Pressable>
+                          );
+                        })}
+
+                        <Pressable
+                          onPress={() => {
+                            setSelectedVehicleId(null);
+                            setShowVehicles(false);
+                          }}
+                          style={styles.noVehicleOption}
+                        >
+                          <Text style={styles.noVehicleOptionText}>
+                            Continue without a vehicle
+                          </Text>
+                        </Pressable>
+                      </View>
+                    )}
+                  </>
+                )}
+
+                {!!selectedVehicle && (
+                  <View style={styles.vehicleSelectedBadge}>
+                    <Ionicons
+                      name="checkmark-circle"
+                      size={14}
+                      color={colors.cyan}
+                    />
+                    <Text style={styles.vehicleSelectedText}>
+                      Vehicle selected for this diagnosis
+                    </Text>
+                  </View>
+                )}
+              </View>
+
               <View style={styles.inputCard}>
                 <Text style={styles.label}>WHAT'S GOING ON?</Text>
 
@@ -243,7 +437,9 @@ export default function TextInputScreen({ route }) {
             <View style={styles.loadingCard}>
               <ActivityIndicator color={colors.cyan} />
               <Text style={styles.savingText}>
-                {isResuming ? 'Loading saved conversation...' : 'Analyzing your vehicle...'}
+                {isResuming
+                  ? 'Loading saved conversation...'
+                  : 'Analyzing your vehicle...'}
               </Text>
             </View>
           )}
@@ -266,6 +462,19 @@ export default function TextInputScreen({ route }) {
                   </View>
                 ) : null}
               </View>
+
+              {!!selectedVehicle && (
+                <View style={styles.conversationVehicle}>
+                  <Ionicons
+                    name="car-outline"
+                    size={17}
+                    color={colors.cyan}
+                  />
+                  <Text style={styles.conversationVehicleText}>
+                    {vehicleLabel(selectedVehicle)}
+                  </Text>
+                </View>
+              )}
 
               {chatMessages.map((msg, index) => (
                 <View
@@ -364,6 +573,129 @@ const styles = StyleSheet.create({
     marginTop: 8,
     marginBottom: 25,
   },
+  vehicleCard: {
+    backgroundColor: colors.surface,
+    borderColor: colors.border,
+    borderWidth: 1,
+    borderRadius: 18,
+    padding: 16,
+    marginBottom: 15,
+  },
+  vehicleHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 9,
+    marginBottom: 7,
+  },
+  vehicleHeading: {
+    color: colors.cyan,
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 1.1,
+  },
+  vehicleHint: {
+    color: colors.muted,
+    fontSize: 12,
+    lineHeight: 18,
+    marginBottom: 12,
+  },
+  vehicleLoading: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 10,
+  },
+  noVehicles: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 9,
+    paddingVertical: 8,
+  },
+  noVehiclesText: {
+    flex: 1,
+    color: colors.muted,
+    fontSize: 12,
+    lineHeight: 18,
+  },
+  vehiclePicker: {
+    minHeight: 52,
+    borderRadius: 12,
+    paddingHorizontal: 13,
+    backgroundColor: '#0A1929',
+    borderWidth: 1,
+    borderColor: colors.border,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  selectedVehicleInfo: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    flex: 1,
+  },
+  selectedVehicleText: {
+    color: colors.text,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  vehicleNickname: {
+    color: colors.muted,
+    fontSize: 11,
+    marginTop: 3,
+  },
+  vehicleOptions: {
+    marginTop: 8,
+    borderRadius: 12,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  vehicleOption: {
+    minHeight: 54,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    backgroundColor: '#0A1929',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+  vehicleOptionSelected: {
+    backgroundColor: '#123653',
+  },
+  vehicleOptionInfo: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    flex: 1,
+  },
+  vehicleOptionText: {
+    color: colors.text,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  noVehicleOption: {
+    padding: 13,
+    backgroundColor: '#0A1929',
+  },
+  noVehicleOptionText: {
+    color: colors.muted,
+    fontSize: 12,
+    textAlign: 'center',
+  },
+  vehicleSelectedBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 12,
+  },
+  vehicleSelectedText: {
+    color: colors.cyan,
+    fontSize: 10,
+    fontWeight: '700',
+  },
   inputCard: {
     backgroundColor: colors.surface,
     borderColor: colors.border,
@@ -439,6 +771,20 @@ const styles = StyleSheet.create({
     color: colors.cyan,
     fontSize: 9,
     fontWeight: '800',
+  },
+  conversationVehicle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#123653',
+    borderRadius: 10,
+    padding: 11,
+    marginBottom: 12,
+  },
+  conversationVehicleText: {
+    color: colors.text,
+    fontSize: 12,
+    fontWeight: '700',
   },
   message: {
     borderRadius: 16,

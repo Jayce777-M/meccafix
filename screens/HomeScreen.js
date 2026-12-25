@@ -166,6 +166,22 @@ export default function HomeScreen({ navigation }) {
           </Pressable>
         ))}
 
+        <Pressable
+          onPress={() => navigation.navigate('RepairEstimate')}
+          style={({ pressed }) => [styles.estimateCard, pressed && styles.pressed]}
+        >
+          <View style={styles.estimateIcon}>
+            <Ionicons name="calculator-outline" size={25} color={colors.cyan} />
+          </View>
+          <View style={styles.methodCopy}>
+            <Text style={styles.methodTitle}>Repair Cost Estimator</Text>
+            <Text style={styles.methodDetail}>
+              Get an AI-powered estimate for parts, labor, and total repair costs.
+            </Text>
+          </View>
+          <Ionicons name="arrow-forward" size={20} color={colors.blue} />
+        </Pressable>
+
         <View style={styles.historyHeader}>
           <View>
             <Text style={styles.sectionLabel}>
@@ -379,6 +395,25 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   pressed: { opacity: 0.75, transform: [{ scale: 0.99 }] },
+  estimateCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 16,
+    borderRadius: 18,
+    backgroundColor: '#102943',
+    borderWidth: 1,
+    borderColor: '#23618A',
+    marginTop: 12,
+  },
+  estimateIcon: {
+    width: 48,
+    height: 48,
+    borderRadius: 15,
+    backgroundColor: '#153B58',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 14,
+  },
   methodIcon: {
     width: 48,
     height: 48,

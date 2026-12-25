@@ -1,3 +1,4 @@
+
 {
   "expo": {
     "name": "MeccaFix",
@@ -23,7 +24,14 @@
       "expo-status-bar",
       "expo-audio",
       "expo-secure-store",
-      "expo-sharing"
+      "expo-sharing",
+      [
+        "expo-notifications",
+        {
+          "color": "#55B9FF",
+          "defaultChannel": "maintenance"
+        }
+      ]
     ]
   }
 }

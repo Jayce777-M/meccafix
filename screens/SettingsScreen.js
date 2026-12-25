@@ -21,7 +21,7 @@ import {
   deleteVehicle,
 } from '../services/vehicleProfiles';
 
-export default function SettingsScreen() {
+export default function SettingsScreen({ navigation }) {
   const [name, setName] = useState('');
   const [savedName, setSavedName] = useState('');
   const [email, setEmail] = useState('');
@@ -294,6 +294,13 @@ export default function SettingsScreen() {
     );
   };
 
+  const openVehicleProfile = vehicle => {
+    navigation.navigate('Home', {
+      screen: 'VehicleDetails',
+      params: { vehicleId: vehicle.id },
+    });
+  };
+
   return (
     <BackgroundWrapper>
       <ScrollView
@@ -435,11 +442,18 @@ export default function SettingsScreen() {
           ) : (
             vehicles.map(item => (
               <View key={item.id} style={styles.vehicleRow}>
-                <View style={styles.vehicleIcon}>
+                <Pressable
+                  onPress={() => openVehicleProfile(item)}
+                  style={styles.vehicleIcon}
+                  accessibilityLabel={`View ${item.make} ${item.model} profile`}
+                >
                   <Ionicons name="car-outline" size={20} color={colors.cyan} />
-                </View>
+                </Pressable>
 
-                <View style={styles.vehicleInfo}>
+                <Pressable
+                  style={styles.vehicleInfo}
+                  onPress={() => openVehicleProfile(item)}
+                >
                   <Text style={styles.vehicleText}>
                     {[item.year, item.make, item.model].filter(Boolean).join(' ') ||
                       'Vehicle details incomplete'}
@@ -454,7 +468,12 @@ export default function SettingsScreen() {
                       {Number(item.mileage).toLocaleString()} miles
                     </Text>
                   )}
-                </View>
+
+                  <Text style={styles.viewProfileText}>
+                    View vehicle profile
+                    <Ionicons name="chevron-forward" size={12} color={colors.cyan} />
+                  </Text>
+                </Pressable>
 
                 <Pressable
                   onPress={() => handleEditVehicle(item)}
@@ -562,6 +581,7 @@ const styles = StyleSheet.create({
   vehicleInfo: { flex: 1 },
   vehicleText: { color: colors.text, fontSize: 13, fontWeight: '700' },
   vehicleSubtext: { color: colors.muted, fontSize: 11, marginTop: 3 },
+  viewProfileText: { color: colors.cyan, fontSize: 11, fontWeight: '700', marginTop: 5 },
   actionButton: { padding: 8 },
   clearButton: { alignSelf: 'flex-start', paddingTop: 15 },
   clearText: { color: colors.danger, fontSize: 12, fontWeight: '700' },

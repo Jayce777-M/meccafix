@@ -21,9 +21,11 @@ import {
   deleteDiagnosisReport,
   updateDiagnosisReport,
 } from '../services/diagnosisHistory';
+import { getAllVehicles } from '../services/vehicleProfiles';
 
 export default function DiagnosisHistoryScreen({ navigation }) {
   const [reports, setReports] = useState([]);
+  const [vehicles, setVehicles] = useState([]);
   const [loading, setLoading] = useState(true);
 
   const [renameVisible, setRenameVisible] = useState(false);
@@ -33,13 +35,20 @@ export default function DiagnosisHistoryScreen({ navigation }) {
 
   const [searchQuery, setSearchQuery] = useState('');
   const [methodFilter, setMethodFilter] = useState('all');
+  const [vehicleFilter, setVehicleFilter] = useState('all');
   const [sortOrder, setSortOrder] = useState('newest');
 
   const loadReports = useCallback(async () => {
     try {
       setLoading(true);
-      const savedReports = await getAllReports();
-      setReports(savedReports);
+
+      const [savedReports, savedVehicles] = await Promise.all([
+        getAllReports(),
+        getAllVehicles(),
+      ]);
+
+      setReports(Array.isArray(savedReports) ? savedReports : []);
+      setVehicles(Array.isArray(savedVehicles) ? savedVehicles : []);
     } catch (error) {
       Alert.alert('Unable to load history', error.message);
     } finally {
@@ -53,14 +62,54 @@ export default function DiagnosisHistoryScreen({ navigation }) {
     }, [loadReports])
   );
 
+  const getReportVehicleName = (report) => {
+    if (report.vehicleName) return report.vehicleName;
+
+    if (report.vehicle && typeof report.vehicle === 'object') {
+      const vehicle = report.vehicle;
+
+      return [
+        vehicle.year,
+        vehicle.make,
+        vehicle.model,
+      ].filter(Boolean).join(' ');
+    }
+
+    const savedVehicle = vehicles.find(
+      (vehicle) => vehicle.id === report.vehicleId
+    );
+
+    if (savedVehicle) {
+      return [
+        savedVehicle.year,
+        savedVehicle.make,
+        savedVehicle.model,
+      ].filter(Boolean).join(' ');
+    }
+
+    return '';
+  };
+
   const filteredReports = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
 
     return reports
-      .filter(report => {
+      .filter((report) => {
         const matchesMethod =
           methodFilter === 'all' ||
           (report.method || 'text').toLowerCase() === methodFilter;
+
+        const reportVehicleId =
+          report.vehicleId ||
+          (report.vehicle && typeof report.vehicle === 'object'
+            ? report.vehicle.id
+            : null);
+
+        const matchesVehicle =
+          vehicleFilter === 'all' ||
+          (vehicleFilter === 'none'
+            ? !reportVehicleId
+            : reportVehicleId === vehicleFilter);
 
         let matchesSearch = true;
 
@@ -76,21 +125,33 @@ export default function DiagnosisHistoryScreen({ navigation }) {
           matchesSearch = searchableContent.includes(query);
         }
 
-        return matchesMethod && matchesSearch;
+        return matchesMethod && matchesVehicle && matchesSearch;
       })
       .sort((a, b) => {
-        const dateA = new Date(a.updatedAt || a.createdAt || 0).getTime();
-        const dateB = new Date(b.updatedAt || b.createdAt || 0).getTime();
+        const dateA = new Date(
+          a.updatedAt || a.createdAt || 0
+        ).getTime();
+
+        const dateB = new Date(
+          b.updatedAt || b.createdAt || 0
+        ).getTime();
 
         return sortOrder === 'newest'
           ? dateB - dateA
           : dateA - dateB;
       });
-  }, [reports, searchQuery, methodFilter, sortOrder]);
+  }, [
+    reports,
+    searchQuery,
+    methodFilter,
+    vehicleFilter,
+    sortOrder,
+  ]);
 
   const clearFilters = () => {
     setSearchQuery('');
     setMethodFilter('all');
+    setVehicleFilter('all');
     setSortOrder('newest');
   };
 
@@ -106,8 +167,9 @@ export default function DiagnosisHistoryScreen({ navigation }) {
           onPress: async () => {
             try {
               await deleteDiagnosisReport(id);
-              setReports(current =>
-                current.filter(report => report.id !== id)
+
+              setReports((current) =>
+                current.filter((report) => report.id !== id)
               );
             } catch (error) {
               Alert.alert('Delete failed', error.message);
@@ -142,8 +204,8 @@ export default function DiagnosisHistoryScreen({ navigation }) {
         { title }
       );
 
-      setReports(current =>
-        current.map(report =>
+      setReports((current) =>
+        current.map((report) =>
           report.id === updated.id ? updated : report
         )
       );
@@ -189,6 +251,7 @@ export default function DiagnosisHistoryScreen({ navigation }) {
   const hasActiveFilters =
     searchQuery.trim() !== '' ||
     methodFilter !== 'all' ||
+    vehicleFilter !== 'all' ||
     sortOrder !== 'newest';
 
   const renderFilter = (label, value) => (
@@ -204,6 +267,26 @@ export default function DiagnosisHistoryScreen({ navigation }) {
         style={[
           styles.filterText,
           methodFilter === value && styles.activeFilterText,
+        ]}
+      >
+        {label}
+      </Text>
+    </Pressable>
+  );
+
+  const renderVehicleFilter = (label, value) => (
+    <Pressable
+      key={value}
+      style={[
+        styles.vehicleChip,
+        vehicleFilter === value && styles.activeVehicleChip,
+      ]}
+      onPress={() => setVehicleFilter(value)}
+    >
+      <Text
+        style={[
+          styles.vehicleChipText,
+          vehicleFilter === value && styles.activeVehicleChipText,
         ]}
       >
         {label}
@@ -247,7 +330,6 @@ export default function DiagnosisHistoryScreen({ navigation }) {
           />
         </View>
 
-        {/* SEARCH */}
         <View style={styles.searchContainer}>
           <Ionicons
             name="search-outline"
@@ -276,7 +358,6 @@ export default function DiagnosisHistoryScreen({ navigation }) {
           )}
         </View>
 
-        {/* FILTERS */}
         <View style={styles.filterHeader}>
           <Text style={styles.sectionLabel}>FILTER BY TYPE</Text>
         </View>
@@ -288,12 +369,38 @@ export default function DiagnosisHistoryScreen({ navigation }) {
           {renderFilter('Voice', 'voice')}
         </View>
 
-        {/* SORT AND CLEAR */}
+        <View style={styles.vehicleFilterSection}>
+          <Text style={styles.sectionLabel}>FILTER BY VEHICLE</Text>
+
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.vehicleFilterRow}
+          >
+            {renderVehicleFilter('All vehicles', 'all')}
+
+            {vehicles.map((vehicle) => {
+              const vehicleName = [
+                vehicle.year,
+                vehicle.make,
+                vehicle.model,
+              ].filter(Boolean).join(' ');
+
+              return renderVehicleFilter(
+                vehicle.nickname || vehicleName,
+                vehicle.id
+              );
+            })}
+
+            {renderVehicleFilter('No vehicle', 'none')}
+          </ScrollView>
+        </View>
+
         <View style={styles.sortRow}>
           <Pressable
             style={styles.sortButton}
             onPress={() =>
-              setSortOrder(current =>
+              setSortOrder((current) =>
                 current === 'newest' ? 'oldest' : 'newest'
               )
             }
@@ -373,70 +480,105 @@ export default function DiagnosisHistoryScreen({ navigation }) {
             )}
           </View>
         ) : (
-          filteredReports.map((report) => (
-            <View key={report.id} style={styles.reportCard}>
-              <Pressable
-                style={styles.reportContent}
-                onPress={() =>
-                  navigation.navigate('ReportDetails', {
-                    reportId: report.id,
-                  })
-                }
-              >
-                <View style={styles.reportIcon}>
+          filteredReports.map((report) => {
+            const vehicleName = getReportVehicleName(report);
+
+            const vehicleNickname =
+              report.vehicleNickname ||
+              vehicles.find(
+                (vehicle) => vehicle.id === report.vehicleId
+              )?.nickname;
+
+            return (
+              <View key={report.id} style={styles.reportCard}>
+                <Pressable
+                  style={styles.reportContent}
+                  onPress={() =>
+                    navigation.navigate('ReportDetails', {
+                      reportId: report.id,
+                    })
+                  }
+                >
+                  <View style={styles.reportIcon}>
+                    <Ionicons
+                      name={getMethodIcon(report.method)}
+                      size={23}
+                      color={colors.cyan}
+                    />
+                  </View>
+
+                  <View style={styles.reportInfo}>
+                    <Text
+                      style={styles.reportTitle}
+                      numberOfLines={2}
+                    >
+                      {report.title || 'Vehicle diagnosis'}
+                    </Text>
+
+                    <Text style={styles.reportDate}>
+                      {formatDate(report.updatedAt || report.createdAt)}
+                    </Text>
+
+                    <Text style={styles.reportMethod}>
+                      {(report.method || 'text').toUpperCase()} DIAGNOSIS
+                    </Text>
+
+                    {vehicleName ? (
+                      <View style={styles.reportVehicle}>
+                        <Ionicons
+                          name="car-sport-outline"
+                          size={13}
+                          color={colors.cyan}
+                        />
+                        <Text
+                          style={styles.reportVehicleText}
+                          numberOfLines={1}
+                        >
+                          {vehicleNickname
+                            ? `${vehicleNickname} • ${vehicleName}`
+                            : vehicleName}
+                        </Text>
+                      </View>
+                    ) : (
+                      <Text style={styles.noVehicleText}>
+                        No vehicle linked
+                      </Text>
+                    )}
+                  </View>
+
                   <Ionicons
-                    name={getMethodIcon(report.method)}
-                    size={23}
+                    name="chevron-forward"
+                    size={20}
+                    color={colors.muted}
+                  />
+                </Pressable>
+
+                <Pressable
+                  style={styles.renameButton}
+                  onPress={() => openRename(report)}
+                  accessibilityLabel="Rename diagnosis report"
+                >
+                  <Ionicons
+                    name="pencil-outline"
+                    size={18}
                     color={colors.cyan}
                   />
-                </View>
+                </Pressable>
 
-                <View style={styles.reportInfo}>
-                  <Text style={styles.reportTitle} numberOfLines={2}>
-                    {report.title || 'Vehicle diagnosis'}
-                  </Text>
-
-                  <Text style={styles.reportDate}>
-                    {formatDate(report.updatedAt || report.createdAt)}
-                  </Text>
-
-                  <Text style={styles.reportMethod}>
-                    {(report.method || 'text').toUpperCase()} DIAGNOSIS
-                  </Text>
-                </View>
-
-                <Ionicons
-                  name="chevron-forward"
-                  size={20}
-                  color={colors.muted}
-                />
-              </Pressable>
-
-              <Pressable
-                style={styles.renameButton}
-                onPress={() => openRename(report)}
-                accessibilityLabel="Rename diagnosis report"
-              >
-                <Ionicons
-                  name="pencil-outline"
-                  size={18}
-                  color={colors.cyan}
-                />
-              </Pressable>
-
-              <Pressable
-                style={styles.deleteButton}
-                onPress={() => handleDelete(report.id)}
-                accessibilityLabel="Delete diagnosis report"
-              >
-                <Ionicons
-                  name="trash-outline"
-                  size={18}
-                  color="#E87583"
-                />
-              </Pressable>
-            </View>
-          ))
+                <Pressable
+                  style={styles.deleteButton}
+                  onPress={() => handleDelete(report.id)}
+                  accessibilityLabel="Delete diagnosis report"
+                >
+                  <Ionicons
+                    name="trash-outline"
+                    size={18}
+                    color="#E87583"
+                  />
+                </Pressable>
+              </View>
+            );
+          })
         )}
 
         <Text style={styles.footer}>
@@ -444,7 +586,6 @@ export default function DiagnosisHistoryScreen({ navigation }) {
         </Text>
       </ScrollView>
 
-      {/* RENAME MODAL */}
       <Modal
         visible={renameVisible}
         transparent
@@ -606,11 +747,39 @@ const styles = StyleSheet.create({
   activeFilterText: {
     color: colors.cyan,
   },
+  vehicleFilterSection: {
+    marginTop: 22,
+  },
+  vehicleFilterRow: {
+    flexDirection: 'row',
+    gap: 8,
+    paddingVertical: 11,
+  },
+  vehicleChip: {
+    paddingHorizontal: 13,
+    paddingVertical: 9,
+    borderRadius: 20,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  activeVehicleChip: {
+    backgroundColor: '#153B58',
+    borderColor: '#28618A',
+  },
+  vehicleChipText: {
+    color: colors.muted,
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  activeVehicleChipText: {
+    color: colors.cyan,
+  },
   sortRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginTop: 17,
+    marginTop: 9,
     marginBottom: 25,
   },
   sortButton: {
@@ -727,6 +896,22 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     letterSpacing: 0.8,
     marginTop: 6,
+  },
+  reportVehicle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    marginTop: 7,
+  },
+  reportVehicleText: {
+    color: colors.cyan,
+    fontSize: 10,
+    flex: 1,
+  },
+  noVehicleText: {
+    color: colors.muted,
+    fontSize: 9,
+    marginTop: 7,
   },
   renameButton: {
     width: 39,

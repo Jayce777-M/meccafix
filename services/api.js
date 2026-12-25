@@ -2,62 +2,39 @@ import axios from 'axios';
 
 const API_BASE_URL = process.env.EXPO_PUBLIC_API_URL;
 console.log('MeccaFix API URL:', API_BASE_URL);
+if (!API_BASE_URL) console.warn('EXPO_PUBLIC_API_URL is not set. Add it to the app .env file and restart Expo.');
 
-if (!API_BASE_URL) {
-  console.warn('EXPO_PUBLIC_API_URL is not set. Add it to the app .env file and restart Expo.');
-}
-
-const api = axios.create({
-  baseURL: API_BASE_URL,
-  timeout: 120000,
-  headers: { Accept: 'application/json' },
-});
-
+const api = axios.create({ baseURL: API_BASE_URL, timeout: 120000, headers: { Accept: 'application/json' } });
 function getErrorMessage(error) {
   return error?.response?.data?.error || error?.message || 'The request failed. Please try again.';
 }
 
 export async function sendChat(messages) {
-  try {
-    const response = await api.post('/api/chat', { messages });
-    return response.data.reply;
-  } catch (error) {
-    throw new Error(getErrorMessage(error));
-  }
+  try { const response = await api.post('/api/chat', { messages }); return response.data.reply; }
+  catch (error) { throw new Error(getErrorMessage(error)); }
 }
 
 export async function sendImage(uri, mimeType = 'image/jpeg') {
   try {
-    const form = new FormData();
-    const extension = mimeType === 'image/png' ? 'png' : 'jpg';
-    form.append('image', {
-      uri,
-      name: `vehicle-photo.${extension}`,
-      type: mimeType,
-    });
-    const response = await api.post('/api/image', form, {
-      headers: { 'Content-Type': 'multipart/form-data' },
-    });
+    const form = new FormData(); const extension = mimeType === 'image/png' ? 'png' : 'jpg';
+    form.append('image', { uri, name: `vehicle-photo.${extension}`, type: mimeType });
+    const response = await api.post('/api/image', form, { headers: { 'Content-Type': 'multipart/form-data' } });
     return response.data.reply;
-  } catch (error) {
-    throw new Error(getErrorMessage(error));
-  }
+  } catch (error) { throw new Error(getErrorMessage(error)); }
 }
 
 export async function sendVoice(uri) {
   try {
     const form = new FormData();
-    const extension = uri.toLowerCase().endsWith('.m4a') ? 'm4a' : 'm4a';
-    form.append('audio', {
-      uri,
-      name: `vehicle-recording.${extension}`,
-      type: 'audio/m4a',
-    });
-    const response = await api.post('/api/voice', form, {
-      headers: { 'Content-Type': 'multipart/form-data' },
-    });
+    form.append('audio', { uri, name: 'vehicle-recording.m4a', type: 'audio/m4a' });
+    const response = await api.post('/api/voice', form, { headers: { 'Content-Type': 'multipart/form-data' } });
     return response.data;
-  } catch (error) {
-    throw new Error(getErrorMessage(error));
-  }
+  } catch (error) { throw new Error(getErrorMessage(error)); }
+}
+
+export async function getRepairEstimate({ vehicle, repairDescription }) {
+  try {
+    const response = await api.post('/api/repair-estimate', { vehicle, repairDescription });
+    return response.data.estimate;
+  } catch (error) { throw new Error(getErrorMessage(error)); }
 }

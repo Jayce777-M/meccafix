@@ -1,5 +1,5 @@
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   View,
   Text,
@@ -28,6 +28,7 @@ import {
   saveDiagnosisReport,
   updateDiagnosisReport,
 } from '../services/diagnosisHistory';
+import { getAllVehicles } from '../services/vehicleProfiles';
 
 export default function VoiceInputScreen() {
   const audioRecorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
@@ -39,6 +40,37 @@ export default function VoiceInputScreen() {
   const [isLoading, setIsLoading] = useState(false);
   const [isStarting, setIsStarting] = useState(false);
   const [reportId, setReportId] = useState(null);
+
+  const [vehicles, setVehicles] = useState([]);
+  const [selectedVehicleId, setSelectedVehicleId] = useState(null);
+  const [showVehiclePicker, setShowVehiclePicker] = useState(false);
+  const [vehiclesLoading, setVehiclesLoading] = useState(true);
+
+  useEffect(() => {
+    loadVehicles();
+  }, []);
+
+  const loadVehicles = async () => {
+    try {
+      const savedVehicles = await getAllVehicles();
+      setVehicles(Array.isArray(savedVehicles) ? savedVehicles : []);
+    } catch (error) {
+      console.error('Failed to load vehicles:', error);
+      Alert.alert('Garage error', 'Could not load your saved vehicles.');
+    } finally {
+      setVehiclesLoading(false);
+    }
+  };
+
+  const selectedVehicle = vehicles.find(
+    (vehicle) => vehicle.id === selectedVehicleId
+  );
+
+  const getVehicleName = (vehicle) => {
+    if (!vehicle) return '';
+
+    return `${vehicle.year} ${vehicle.make} ${vehicle.model}`;
+  };
 
   const startRecording = async () => {
     if (isStarting || isLoading || recorderState.isRecording) return;
@@ -113,6 +145,20 @@ export default function VoiceInputScreen() {
       setTranscript(text);
       setChatMessages(completedMessages);
 
+      const vehicleDetails = selectedVehicle
+        ? {
+            vehicleId: selectedVehicle.id,
+            vehicleName: getVehicleName(selectedVehicle),
+            vehicleNickname: selectedVehicle.nickname || '',
+            vehicleMileage: selectedVehicle.mileage || '',
+          }
+        : {
+            vehicleId: null,
+            vehicleName: '',
+            vehicleNickname: '',
+            vehicleMileage: '',
+          };
+
       const savedReport = await saveDiagnosisReport({
         title: text
           ? text.length > 55
@@ -124,6 +170,7 @@ export default function VoiceInputScreen() {
         messages: completedMessages,
         reply,
         severity: 'Not assessed',
+        ...vehicleDetails,
       });
 
       setReportId(savedReport.id);
@@ -209,6 +256,128 @@ export default function VoiceInputScreen() {
             Describe the symptoms, or record the sound your vehicle
             is making. Speak clearly and include when the issue happens.
           </Text>
+
+          <View style={styles.vehicleSection}>
+            <View style={styles.vehicleHeading}>
+              <Ionicons
+                name="car-sport-outline"
+                size={19}
+                color={colors.cyan}
+              />
+              <Text style={styles.vehicleHeadingText}>YOUR VEHICLE</Text>
+            </View>
+
+            <Pressable
+              style={[
+                styles.vehicleSelector,
+                (recording || isLoading || isStarting) &&
+                  styles.disabled,
+              ]}
+              onPress={() => setShowVehiclePicker(!showVehiclePicker)}
+              disabled={recording || isLoading || isStarting}
+            >
+              <View style={styles.vehicleSelectorInfo}>
+                <Text style={styles.vehicleSelectorTitle}>
+                  {selectedVehicle
+                    ? getVehicleName(selectedVehicle)
+                    : 'No vehicle selected'}
+                </Text>
+
+                <Text style={styles.vehicleSelectorSubtitle}>
+                  {selectedVehicle?.nickname
+                    ? selectedVehicle.nickname
+                    : selectedVehicle
+                      ? 'Selected from My Garage'
+                      : 'Choose a vehicle from My Garage'}
+                </Text>
+              </View>
+
+              {vehiclesLoading ? (
+                <ActivityIndicator color={colors.cyan} />
+              ) : (
+                <Ionicons
+                  name={showVehiclePicker ? 'chevron-up' : 'chevron-down'}
+                  size={20}
+                  color={colors.cyan}
+                />
+              )}
+            </Pressable>
+
+            {showVehiclePicker && !vehiclesLoading && (
+              <View style={styles.vehicleOptions}>
+                <Pressable
+                  style={styles.vehicleOption}
+                  onPress={() => {
+                    setSelectedVehicleId(null);
+                    setShowVehiclePicker(false);
+                  }}
+                >
+                  <View style={styles.vehicleOptionInfo}>
+                    <Text style={styles.vehicleOptionTitle}>
+                      No vehicle
+                    </Text>
+                    <Text style={styles.vehicleOptionSubtitle}>
+                      Continue without linking a vehicle
+                    </Text>
+                  </View>
+
+                  {!selectedVehicleId && (
+                    <Ionicons
+                      name="checkmark-circle"
+                      size={19}
+                      color={colors.cyan}
+                    />
+                  )}
+                </Pressable>
+
+                {vehicles.map((vehicle) => {
+                  const isSelected =
+                    selectedVehicleId === vehicle.id;
+
+                  return (
+                    <Pressable
+                      key={vehicle.id}
+                      style={styles.vehicleOption}
+                      onPress={() => {
+                        setSelectedVehicleId(vehicle.id);
+                        setShowVehiclePicker(false);
+                      }}
+                    >
+                      <View style={styles.vehicleOptionInfo}>
+                        <Text style={styles.vehicleOptionTitle}>
+                          {getVehicleName(vehicle)}
+                        </Text>
+
+                        <Text style={styles.vehicleOptionSubtitle}>
+                          {vehicle.nickname
+                            ? vehicle.nickname
+                            : 'My Garage'}
+                          {vehicle.mileage
+                            ? ` • ${vehicle.mileage} miles`
+                            : ''}
+                        </Text>
+                      </View>
+
+                      {isSelected && (
+                        <Ionicons
+                          name="checkmark-circle"
+                          size={19}
+                          color={colors.cyan}
+                        />
+                      )}
+                    </Pressable>
+                  );
+                })}
+              </View>
+            )}
+
+            {!vehiclesLoading && vehicles.length === 0 && (
+              <Text style={styles.garageHint}>
+                No vehicles saved yet. You can add one in Settings
+                under My Garage, or continue without selecting one.
+              </Text>
+            )}
+          </View>
 
           <View style={styles.recorderCard}>
             <View
@@ -305,6 +474,19 @@ export default function VoiceInputScreen() {
                 ) : null}
               </View>
 
+              {selectedVehicle && (
+                <View style={styles.linkedVehicle}>
+                  <Ionicons
+                    name="car-sport-outline"
+                    size={16}
+                    color={colors.cyan}
+                  />
+                  <Text style={styles.linkedVehicleText}>
+                    {getVehicleName(selectedVehicle)} linked to this report
+                  </Text>
+                </View>
+              )}
+
               {chatMessages.map((message, index) => (
                 <View
                   key={index}
@@ -391,6 +573,96 @@ const styles = StyleSheet.create({
     lineHeight: 21,
     marginTop: 8,
     marginBottom: 24,
+  },
+  vehicleSection: {
+    marginBottom: 20,
+  },
+  vehicleHeading: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 10,
+  },
+  vehicleHeadingText: {
+    color: colors.cyan,
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 1.1,
+  },
+  vehicleSelector: {
+    minHeight: 66,
+    paddingHorizontal: 15,
+    paddingVertical: 12,
+    borderRadius: 15,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  vehicleSelectorInfo: {
+    flex: 1,
+    marginRight: 10,
+  },
+  vehicleSelectorTitle: {
+    color: colors.text,
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  vehicleSelectorSubtitle: {
+    color: colors.muted,
+    fontSize: 11,
+    marginTop: 4,
+  },
+  vehicleOptions: {
+    marginTop: 8,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 15,
+    overflow: 'hidden',
+  },
+  vehicleOption: {
+    minHeight: 58,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+  vehicleOptionInfo: {
+    flex: 1,
+    marginRight: 10,
+  },
+  vehicleOptionTitle: {
+    color: colors.text,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  vehicleOptionSubtitle: {
+    color: colors.muted,
+    fontSize: 10,
+    marginTop: 4,
+  },
+  garageHint: {
+    color: colors.muted,
+    fontSize: 11,
+    lineHeight: 17,
+    marginTop: 9,
+  },
+  linkedVehicle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    marginBottom: 12,
+  },
+  linkedVehicleText: {
+    color: colors.muted,
+    fontSize: 11,
+    flex: 1,
   },
   recorderCard: {
     alignItems: 'center',
