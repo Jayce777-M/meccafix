@@ -32,6 +32,7 @@ export default function ImageInputScreen() {
   const [userMessage, setUserMessage] = useState('');
   const [responseText, setResponseText] = useState(null);
   const [reportId, setReportId] = useState(null);
+  const [diagnosisVehicle, setDiagnosisVehicle] = useState(null);
 
   // Vehicle profile state
   const [vehicles, setVehicles] = useState([]);
@@ -64,6 +65,7 @@ export default function ImageInputScreen() {
   }, [loadVehicles]);
 
   const submitImageToGPT = async (uri, vehicle) => {
+    setDiagnosisVehicle(vehicle ? { ...vehicle } : null);
     setIsLoading(true);
 
     try {
@@ -76,7 +78,7 @@ export default function ImageInputScreen() {
       const mimeType =
         extension === 'png' ? 'image/png' : 'image/jpeg';
 
-      const reply = await sendImage(uri, mimeType);
+      const reply = await sendImage(uri, mimeType, vehicle);
 
       const completedMessages = [
         { role: 'assistant', content: reply },
@@ -179,7 +181,7 @@ export default function ImageInputScreen() {
     setIsLoading(true);
 
     try {
-      const reply = await sendChat(updated);
+      const reply = await sendChat(updated, diagnosisVehicle);
 
       const completedMessages = [
         ...updated,
@@ -209,6 +211,7 @@ export default function ImageInputScreen() {
     setResponseText(null);
     setChatMessages([]);
     setReportId(null);
+    setDiagnosisVehicle(null);
     setUserMessage('');
   };
 

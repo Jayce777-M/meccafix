@@ -40,6 +40,7 @@ export default function VoiceInputScreen() {
   const [isLoading, setIsLoading] = useState(false);
   const [isStarting, setIsStarting] = useState(false);
   const [reportId, setReportId] = useState(null);
+  const [diagnosisVehicle, setDiagnosisVehicle] = useState(null);
 
   const [vehicles, setVehicles] = useState([]);
   const [selectedVehicleId, setSelectedVehicleId] = useState(null);
@@ -128,7 +129,9 @@ export default function VoiceInputScreen() {
         playsInSilentMode: true,
       });
 
-      const result = await sendVoice(uri);
+      const vehicleForDiagnosis = selectedVehicle ? { ...selectedVehicle } : null;
+      setDiagnosisVehicle(vehicleForDiagnosis);
+      const result = await sendVoice(uri, vehicleForDiagnosis);
 
       const text = result.transcript || '';
       const reply = result.reply || '';
@@ -145,12 +148,12 @@ export default function VoiceInputScreen() {
       setTranscript(text);
       setChatMessages(completedMessages);
 
-      const vehicleDetails = selectedVehicle
+      const vehicleDetails = vehicleForDiagnosis
         ? {
-            vehicleId: selectedVehicle.id,
-            vehicleName: getVehicleName(selectedVehicle),
-            vehicleNickname: selectedVehicle.nickname || '',
-            vehicleMileage: selectedVehicle.mileage || '',
+            vehicleId: vehicleForDiagnosis.id,
+            vehicleName: getVehicleName(vehicleForDiagnosis),
+            vehicleNickname: vehicleForDiagnosis.nickname || '',
+            vehicleMileage: vehicleForDiagnosis.mileage || '',
           }
         : {
             vehicleId: null,
@@ -201,7 +204,7 @@ export default function VoiceInputScreen() {
     setIsLoading(true);
 
     try {
-      const reply = await sendChat(updatedMessages);
+      const reply = await sendChat(updatedMessages, diagnosisVehicle);
 
       const completedMessages = [
         ...updatedMessages,

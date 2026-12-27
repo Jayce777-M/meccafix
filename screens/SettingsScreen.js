@@ -13,6 +13,11 @@ import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import BackgroundWrapper from '../components/BackgroundWrapper';
 import { colors } from '../theme';
+import { getUserScopedStorageKey } from '../services/userStorage';
+import { deleteDiagnosisReportsForVehicle } from '../services/diagnosisHistory';
+import { deleteMaintenanceRecordsForVehicle, getMaintenanceRecordsForVehicle } from '../services/maintenanceRecords';
+import { clearServiceJournalForVehicle } from '../services/serviceJournal';
+import { cancelMaintenanceNotifications } from '../services/maintenanceNotifications';
 import { supabase } from '../services/supabase';
 import {
   getAllVehicles,
@@ -51,7 +56,8 @@ export default function SettingsScreen({ navigation }) {
       let storedVehicles = await getAllVehicles();
 
       // Migrate vehicles saved by the previous basic garage.
-      const legacyVehicles = await AsyncStorage.getItem('vehicleList');
+      const legacyVehicleKey = await getUserScopedStorageKey('vehicleList');
+      const legacyVehicles = await AsyncStorage.getItem(legacyVehicleKey);
 
       if (legacyVehicles) {
         const oldList = JSON.parse(legacyVehicles);
@@ -92,10 +98,10 @@ export default function SettingsScreen({ navigation }) {
           }
 
           await AsyncStorage.setItem(
-            '@meccafix/vehicle_profiles',
+            await getUserScopedStorageKey('@meccafix/vehicle_profiles'),
             JSON.stringify(storedVehicles)
           );
-          await AsyncStorage.removeItem('vehicleList');
+          await AsyncStorage.removeItem(legacyVehicleKey);
         }
       }
 
@@ -225,6 +231,24 @@ export default function SettingsScreen({ navigation }) {
     setMileage(vehicle.mileage || '');
   };
 
+  const removeVehicleAndRelatedData = async vehicleId => {
+    const maintenance = await getMaintenanceRecordsForVehicle(vehicleId);
+    await Promise.all(maintenance.map(record => cancelMaintenanceNotifications(record.id)));
+    await deleteDiagnosisReportsForVehicle(vehicleId);
+    await deleteMaintenanceRecordsForVehicle(vehicleId);
+    await clearServiceJournalForVehicle(vehicleId);
+
+    const estimateKey = await getUserScopedStorageKey('@meccafix_saved_repair_estimates');
+    const stored = await AsyncStorage.getItem(estimateKey);
+    const estimates = stored ? JSON.parse(stored) : [];
+    if (Array.isArray(estimates)) {
+      await AsyncStorage.setItem(estimateKey, JSON.stringify(
+        estimates.filter(item => item.vehicleId !== vehicleId)
+      ));
+    }
+    await deleteVehicle(vehicleId);
+  };
+
   const handleDeleteVehicle = vehicle => {
     Alert.alert(
       'Remove vehicle?',
@@ -236,7 +260,7 @@ export default function SettingsScreen({ navigation }) {
           style: 'destructive',
           onPress: async () => {
             try {
-              await deleteVehicle(vehicle.id);
+              await removeVehicleAndRelatedData(vehicle.id);
               if (editingId === vehicle.id) resetVehicleForm();
               await loadVehicles();
             } catch (error) {
@@ -260,7 +284,7 @@ export default function SettingsScreen({ navigation }) {
           onPress: async () => {
             try {
               for (const vehicle of vehicles) {
-                await deleteVehicle(vehicle.id);
+                await removeVehicleAndRelatedData(vehicle.id);
               }
               resetVehicleForm();
               await loadVehicles();

@@ -190,12 +190,35 @@ function cleanMessages(messages) {
     }));
 }
 
-async function getReply(messages) {
+
+function cleanVehicleContext(rawVehicle) {
+  let vehicle = rawVehicle;
+  if (typeof vehicle === 'string') {
+    try { vehicle = JSON.parse(vehicle); } catch { return null; }
+  }
+  if (!vehicle || typeof vehicle !== 'object' || Array.isArray(vehicle)) return null;
+  const clean = {
+    year: String(vehicle.year || '').trim().slice(0, 8),
+    make: String(vehicle.make || '').trim().slice(0, 80),
+    model: String(vehicle.model || '').trim().slice(0, 100),
+    nickname: String(vehicle.nickname || '').trim().slice(0, 80),
+    mileage: String(vehicle.mileage || '').trim().slice(0, 20),
+  };
+  return clean.year || clean.make || clean.model ? clean : null;
+}
+
+function vehicleContextInstruction(vehicle) {
+  if (!vehicle) return '';
+  const name = [vehicle.year, vehicle.make, vehicle.model].filter(Boolean).join(' ');
+  return `\n\nSELECTED GARAGE VEHICLE (user-provided context; verify if needed):\nVehicle: ${name || 'Not fully specified'}\nNickname: ${vehicle.nickname || 'Not provided'}\nCurrent mileage: ${vehicle.mileage || 'Not provided'}\nIMPORTANT VEHICLE-ACKNOWLEDGEMENT RULES:\n1. Treat this selected garage vehicle as the subject of the diagnosis unless the user explicitly says they are asking about a different vehicle.\n2. In the first sentence of every diagnosis, explicitly identify the selected vehicle by its available year, make, and model (for example: 'For your 2018 Honda Accord, ...'). If some details are missing, use only the details provided.\n3. Tailor possible causes and recommendations to this vehicle where the details support it; do not give the impression that a vehicle-specific lookup was performed unless it actually was.\n4. Do not invent engine, trim, specifications, known faults, or service history that were not provided.\n5. If the selected vehicle context conflicts with the user's description, ask for clarification before proceeding.`;
+}
+
+async function getReply(messages, vehicle = null) {
   const completion = await openai.chat.completions.create({
     model: 'gpt-4o-mini',
     temperature: 0.3,
     messages: [
-      { role: 'system', content: mechanicPrompt },
+      { role: 'system', content: mechanicPrompt + vehicleContextInstruction(vehicle) },
       ...messages,
     ],
   });
@@ -463,7 +486,7 @@ app.post('/api/chat', async (req, res) => {
       });
     }
 
-    const reply = await getReply(messages);
+    const reply = await getReply(messages, cleanVehicleContext(req.body?.vehicle));
     res.json({ reply });
   } catch (error) {
     console.error('Chat request failed:', error?.message || error);
@@ -496,7 +519,7 @@ app.post('/api/image', upload.single('image'), async (req, res) => {
       model: 'gpt-4o-mini',
       temperature: 0.2,
       messages: [
-        { role: 'system', content: mechanicPrompt },
+        { role: 'system', content: mechanicPrompt + vehicleContextInstruction(cleanVehicleContext(req.body?.vehicle)) },
         {
           role: 'user',
           content: [
@@ -567,7 +590,7 @@ app.post('/api/voice', upload.single('audio'), async (req, res) => {
 
     const reply = await getReply([
       { role: 'user', content: transcript },
-    ]);
+    ], cleanVehicleContext(req.body?.vehicle));
 
     res.json({ transcript, reply });
   } catch (error) {

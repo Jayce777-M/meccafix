@@ -129,7 +129,7 @@ export default function TextInputScreen({ route }) {
     setIsLoading(true);
 
     try {
-      const reply = await sendChat(messages);
+      const reply = await sendChat(messages, selectedVehicle);
 
       const completedMessages = [
         ...messages,
@@ -186,7 +186,7 @@ export default function TextInputScreen({ route }) {
     setIsLoading(true);
 
     try {
-      const reply = await sendChat(updatedMessages);
+      const reply = await sendChat(updatedMessages, selectedVehicle);
 
       const completedMessages = [
         ...updatedMessages,

@@ -1,12 +1,13 @@
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
+import { getUserScopedStorageKey } from './userStorage';
 const STORAGE_KEY = '@meccafix/vehicle_profiles';
 
 // Get all saved vehicles
 export async function getAllVehicles() {
   try {
-    const stored = await AsyncStorage.getItem(STORAGE_KEY);
+    const stored = await AsyncStorage.getItem(await getUserScopedStorageKey(STORAGE_KEY));
     const vehicles = stored ? JSON.parse(stored) : [];
 
     if (!Array.isArray(vehicles)) return [];
@@ -48,7 +49,7 @@ export async function saveVehicle(vehicle) {
     };
 
     await AsyncStorage.setItem(
-      STORAGE_KEY,
+      await getUserScopedStorageKey(STORAGE_KEY),
       JSON.stringify([newVehicle, ...vehicles])
     );
 
@@ -98,7 +99,7 @@ export async function updateVehicle(id, updates) {
     vehicles[index] = updatedVehicle;
 
     await AsyncStorage.setItem(
-      STORAGE_KEY,
+      await getUserScopedStorageKey(STORAGE_KEY),
       JSON.stringify(vehicles)
     );
 
@@ -116,7 +117,7 @@ export async function deleteVehicle(id) {
     const updatedVehicles = vehicles.filter(vehicle => vehicle.id !== id);
 
     await AsyncStorage.setItem(
-      STORAGE_KEY,
+      await getUserScopedStorageKey(STORAGE_KEY),
       JSON.stringify(updatedVehicles)
     );
 
@@ -130,7 +131,7 @@ export async function deleteVehicle(id) {
 // Delete all saved vehicles
 export async function clearVehicles() {
   try {
-    await AsyncStorage.removeItem(STORAGE_KEY);
+    await AsyncStorage.removeItem(await getUserScopedStorageKey(STORAGE_KEY));
   } catch (error) {
     console.error('Could not clear vehicles:', error);
     throw error;

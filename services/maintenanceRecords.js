@@ -1,11 +1,12 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
+import { getUserScopedStorageKey } from './userStorage';
 const STORAGE_KEY = '@meccafix_maintenance_records';
 
 // Get all maintenance records
 export const getAllMaintenanceRecords = async () => {
   try {
-    const storedRecords = await AsyncStorage.getItem(STORAGE_KEY);
+    const storedRecords = await AsyncStorage.getItem(await getUserScopedStorageKey(STORAGE_KEY));
     return storedRecords ? JSON.parse(storedRecords) : [];
   } catch (error) {
     console.error('Error loading maintenance records:', error);
@@ -41,7 +42,7 @@ export const saveMaintenanceRecord = async (record) => {
     };
 
     await AsyncStorage.setItem(
-      STORAGE_KEY,
+      await getUserScopedStorageKey(STORAGE_KEY),
       JSON.stringify([...records, newRecord])
     );
 
@@ -69,7 +70,7 @@ export const updateMaintenanceRecord = async (recordId, updates) => {
     );
 
     await AsyncStorage.setItem(
-      STORAGE_KEY,
+      await getUserScopedStorageKey(STORAGE_KEY),
       JSON.stringify(updatedRecords)
     );
 
@@ -90,7 +91,7 @@ export const deleteMaintenanceRecord = async (recordId) => {
     );
 
     await AsyncStorage.setItem(
-      STORAGE_KEY,
+      await getUserScopedStorageKey(STORAGE_KEY),
       JSON.stringify(updatedRecords)
     );
 
@@ -104,10 +105,22 @@ export const deleteMaintenanceRecord = async (recordId) => {
 // Clear all maintenance records
 export const clearMaintenanceRecords = async () => {
   try {
-    await AsyncStorage.removeItem(STORAGE_KEY);
+    await AsyncStorage.removeItem(await getUserScopedStorageKey(STORAGE_KEY));
     return true;
   } catch (error) {
     console.error('Error clearing maintenance records:', error);
     throw error;
   }
+};
+
+export const deleteMaintenanceRecordsForVehicle = async (vehicleId) => {
+  if (!vehicleId) return 0;
+  const records = await getAllMaintenanceRecords();
+  const remaining = records.filter(record => record.vehicleId !== vehicleId);
+  const removed = records.length - remaining.length;
+  await AsyncStorage.setItem(
+    await getUserScopedStorageKey(STORAGE_KEY),
+    JSON.stringify(remaining)
+  );
+  return removed;
 };

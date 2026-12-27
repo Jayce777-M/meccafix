@@ -1,11 +1,12 @@
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
+import { getUserScopedStorageKey } from './userStorage';
 const STORAGE_KEY = '@meccafix/diagnosis_history';
 
 export async function getAllReports() {
   try {
-    const stored = await AsyncStorage.getItem(STORAGE_KEY);
+    const stored = await AsyncStorage.getItem(await getUserScopedStorageKey(STORAGE_KEY));
     const reports = stored ? JSON.parse(stored) : [];
 
     if (!Array.isArray(reports)) return [];
@@ -43,7 +44,7 @@ export async function saveDiagnosisReport(report) {
     ];
 
     await AsyncStorage.setItem(
-      STORAGE_KEY,
+      await getUserScopedStorageKey(STORAGE_KEY),
       JSON.stringify(updatedReports)
     );
 
@@ -73,7 +74,7 @@ export async function updateDiagnosisReport(id, updates) {
     reports[index] = updatedReport;
 
     await AsyncStorage.setItem(
-      STORAGE_KEY,
+      await getUserScopedStorageKey(STORAGE_KEY),
       JSON.stringify(reports)
     );
 
@@ -90,7 +91,7 @@ export async function deleteDiagnosisReport(id) {
     const updatedReports = reports.filter(report => report.id !== id);
 
     await AsyncStorage.setItem(
-      STORAGE_KEY,
+      await getUserScopedStorageKey(STORAGE_KEY),
       JSON.stringify(updatedReports)
     );
 
@@ -102,5 +103,20 @@ export async function deleteDiagnosisReport(id) {
 }
 
 export async function clearDiagnosisHistory() {
-  await AsyncStorage.removeItem(STORAGE_KEY);
+  await AsyncStorage.removeItem(await getUserScopedStorageKey(STORAGE_KEY));
+}
+
+
+export async function deleteDiagnosisReportsForVehicle(vehicleId) {
+  if (!vehicleId) return 0;
+  const reports = await getAllReports();
+  const remaining = reports.filter(report =>
+    report.vehicleId !== vehicleId && report.vehicle?.id !== vehicleId
+  );
+  const removed = reports.length - remaining.length;
+  await AsyncStorage.setItem(
+    await getUserScopedStorageKey(STORAGE_KEY),
+    JSON.stringify(remaining)
+  );
+  return removed;
 }

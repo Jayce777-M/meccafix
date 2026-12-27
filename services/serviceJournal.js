@@ -1,11 +1,12 @@
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
+import { getUserScopedStorageKey } from './userStorage';
 const STORAGE_KEY = '@meccafix_service_journal';
 
 export const getAllServiceEntries = async () => {
   try {
-    const stored = await AsyncStorage.getItem(STORAGE_KEY);
+    const stored = await AsyncStorage.getItem(await getUserScopedStorageKey(STORAGE_KEY));
     return stored ? JSON.parse(stored) : [];
   } catch (error) {
     console.error('Error loading service journal:', error);
@@ -42,7 +43,7 @@ export const saveServiceEntry = async (entry) => {
   };
 
   await AsyncStorage.setItem(
-    STORAGE_KEY,
+    await getUserScopedStorageKey(STORAGE_KEY),
     JSON.stringify([...entries, newEntry])
   );
 
@@ -71,7 +72,7 @@ export const updateServiceEntry = async (entryId, updates) => {
   );
 
   await AsyncStorage.setItem(
-    STORAGE_KEY,
+    await getUserScopedStorageKey(STORAGE_KEY),
     JSON.stringify(updatedEntries)
   );
 
@@ -90,7 +91,7 @@ export const deleteServiceEntry = async (entryId) => {
   }
 
   await AsyncStorage.setItem(
-    STORAGE_KEY,
+    await getUserScopedStorageKey(STORAGE_KEY),
     JSON.stringify(updatedEntries)
   );
 
@@ -105,7 +106,7 @@ export const clearServiceJournalForVehicle = async (vehicleId) => {
   );
 
   await AsyncStorage.setItem(
-    STORAGE_KEY,
+    await getUserScopedStorageKey(STORAGE_KEY),
     JSON.stringify(updatedEntries)
   );
 

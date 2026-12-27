@@ -28,24 +28,37 @@ function getErrorMessage(error) {
   return error?.response?.data?.error || error?.message || 'The request failed. Please try again.';
 }
 
-export async function sendChat(messages) {
-  try { const response = await api.post('/api/chat', { messages }); return response.data.reply; }
+export async function sendChat(messages, vehicle = null) {
+  try { const response = await api.post('/api/chat', { messages, vehicle: normalizeVehicle(vehicle) }); return response.data.reply; }
   catch (error) { throw new Error(getErrorMessage(error)); }
 }
 
-export async function sendImage(uri, mimeType = 'image/jpeg') {
+function normalizeVehicle(vehicle) {
+  if (!vehicle) return null;
+  return {
+    year: String(vehicle.year || '').slice(0, 8),
+    make: String(vehicle.make || '').slice(0, 80),
+    model: String(vehicle.model || '').slice(0, 100),
+    nickname: String(vehicle.nickname || '').slice(0, 80),
+    mileage: String(vehicle.mileage || '').slice(0, 20),
+  };
+}
+
+export async function sendImage(uri, mimeType = 'image/jpeg', vehicle = null) {
   try {
     const form = new FormData(); const extension = mimeType === 'image/png' ? 'png' : 'jpg';
     form.append('image', { uri, name: `vehicle-photo.${extension}`, type: mimeType });
+    form.append('vehicle', JSON.stringify(normalizeVehicle(vehicle) || {}));
     const response = await api.post('/api/image', form, { headers: { 'Content-Type': 'multipart/form-data' } });
     return response.data.reply;
   } catch (error) { throw new Error(getErrorMessage(error)); }
 }
 
-export async function sendVoice(uri) {
+export async function sendVoice(uri, vehicle = null) {
   try {
     const form = new FormData();
     form.append('audio', { uri, name: 'vehicle-recording.m4a', type: 'audio/m4a' });
+    form.append('vehicle', JSON.stringify(normalizeVehicle(vehicle) || {}));
     const response = await api.post('/api/voice', form, { headers: { 'Content-Type': 'multipart/form-data' } });
     return response.data;
   } catch (error) { throw new Error(getErrorMessage(error)); }

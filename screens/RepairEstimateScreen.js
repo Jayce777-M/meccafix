@@ -12,6 +12,7 @@ import {
   Alert,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { getUserScopedStorageKey } from '../services/userStorage';
 import { useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -129,7 +130,7 @@ export default function RepairEstimateScreen() {
     setSaving(true);
 
     try {
-      const stored = await AsyncStorage.getItem(ESTIMATES_KEY);
+      const stored = await AsyncStorage.getItem(await getUserScopedStorageKey(ESTIMATES_KEY));
       const existingEstimates = stored ? JSON.parse(stored) : [];
 
       if (!Array.isArray(existingEstimates)) {
@@ -154,7 +155,7 @@ export default function RepairEstimateScreen() {
       };
 
       await AsyncStorage.setItem(
-        ESTIMATES_KEY,
+        await getUserScopedStorageKey(ESTIMATES_KEY),
         JSON.stringify([newEstimate, ...existingEstimates])
       );
 

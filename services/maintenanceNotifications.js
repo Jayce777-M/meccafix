@@ -1,5 +1,6 @@
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { getUserScopedStorageKey } from './userStorage';
 import * as Notifications from 'expo-notifications';
 
 const STORAGE_KEY = '@meccafix_scheduled_maintenance_notifications';
@@ -16,7 +17,7 @@ Notifications.setNotificationHandler({
 
 const getNotificationStorage = async () => {
   try {
-    const stored = await AsyncStorage.getItem(STORAGE_KEY);
+    const stored = await AsyncStorage.getItem(await getUserScopedStorageKey(STORAGE_KEY));
     return stored ? JSON.parse(stored) : {};
   } catch (error) {
     console.error(
@@ -28,7 +29,7 @@ const getNotificationStorage = async () => {
 };
 
 const saveNotificationStorage = async (data) => {
-  await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+  await AsyncStorage.setItem(await getUserScopedStorageKey(STORAGE_KEY), JSON.stringify(data));
 };
 
 // No custom Android channel creation.

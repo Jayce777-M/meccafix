@@ -1,5 +1,6 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { getUserScopedStorageKey } from '../services/userStorage';
 import {
   View,
   Text,
@@ -506,8 +507,8 @@ export default function VehicleDetailsScreen({ route, navigation }) {
         getVehicleById(vehicleId),
         getAllReports(),
         getMaintenanceRecordsForVehicle(vehicleId),
-        AsyncStorage.getItem(ESTIMATES_KEY),
-        AsyncStorage.getItem('@meccafix_service_journal'),
+        AsyncStorage.getItem(await getUserScopedStorageKey(ESTIMATES_KEY)),
+        AsyncStorage.getItem(await getUserScopedStorageKey('@meccafix_service_journal')),
       ]);
 
       setVehicle(vehicleData || null);
@@ -577,7 +578,7 @@ export default function VehicleDetailsScreen({ route, navigation }) {
     }
 
     try {
-      const stored = await AsyncStorage.getItem('@meccafix_service_journal');
+      const stored = await AsyncStorage.getItem(await getUserScopedStorageKey('@meccafix_service_journal'));
       const parsed = stored ? JSON.parse(stored) : [];
       setServiceEntries(
         (Array.isArray(parsed) ? parsed : [])
