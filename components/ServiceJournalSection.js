@@ -74,7 +74,7 @@ const formatDate = value => {
   });
 };
 
-export default function ServiceJournalSection({ vehicleId, vehicle }) {
+export default function ServiceJournalSection({ vehicleId, vehicle, onEntriesChanged }) {
   const [entries, setEntries] = useState([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -86,14 +86,18 @@ export default function ServiceJournalSection({ vehicleId, vehicle }) {
   const loadEntries = useCallback(async () => {
     try {
       const data = await getServiceEntriesForVehicle(vehicleId);
-      setEntries(Array.isArray(data) ? data : []);
+      const normalizedEntries = Array.isArray(data) ? data : [];
+      setEntries(normalizedEntries);
+      if (typeof onEntriesChanged === 'function') {
+        onEntriesChanged(normalizedEntries);
+      }
     } catch (error) {
       console.error('Service journal loading error:', error);
       Alert.alert('Unable to load', 'Could not load service history.');
     } finally {
       setLoading(false);
     }
-  }, [vehicleId]);
+  }, [vehicleId, onEntriesChanged]);
 
   useFocusEffect(
     useCallback(() => {

@@ -30,6 +30,35 @@ const formatHtmlText = (value) => {
   return escapeHtml(value).replace(/\n/g, '<br>');
 };
 
+
+// Older reports may store the complete vehicle profile object instead of a
+// display-name string. Convert either format to readable text before rendering.
+const getVehicleDisplayName = (vehicle) => {
+  if (!vehicle) return 'Not specified';
+
+  if (typeof vehicle === 'string' || typeof vehicle === 'number') {
+    return String(vehicle);
+  }
+
+  if (typeof vehicle === 'object' && !Array.isArray(vehicle)) {
+    const nickname =
+      typeof vehicle.nickname === 'string' ? vehicle.nickname.trim() : '';
+
+    const vehicleName = [
+      vehicle.year,
+      vehicle.make,
+      vehicle.model,
+    ]
+      .filter(value => value !== null && value !== undefined && String(value).trim())
+      .map(value => String(value).trim())
+      .join(' ');
+
+    return nickname || vehicleName || 'Not specified';
+  }
+
+  return 'Not specified';
+};
+
 export default function ReportDetailsScreen({ route, navigation }) {
   const { reportId } = route.params || {};
 
@@ -254,7 +283,7 @@ export default function ReportDetailsScreen({ route, navigation }) {
             <div class="metadata-row">
               <div class="label">Vehicle</div>
               <div class="value">
-                ${escapeHtml(report.vehicle || 'Not specified')}
+                ${escapeHtml(getVehicleDisplayName(report.vehicle))}
               </div>
             </div>
 
@@ -449,7 +478,7 @@ export default function ReportDetailsScreen({ route, navigation }) {
             <View style={styles.metadataCopy}>
               <Text style={styles.metadataLabel}>VEHICLE</Text>
               <Text style={styles.metadataValue}>
-                {report.vehicle || 'Not specified'}
+                {getVehicleDisplayName(report.vehicle)}
               </Text>
             </View>
           </View>

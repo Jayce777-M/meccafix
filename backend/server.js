@@ -8,8 +8,13 @@ import rateLimit from 'express-rate-limit';
 import OpenAI, { toFile } from 'openai';
 
 const app = express();
+
+// Render runs behind a reverse proxy.
+app.set('trust proxy', 1);
 const port = Number(process.env.PORT || 3000);
 const apiKey = process.env.OPENAI_API_KEY;
+const supabaseUrl = process.env.SUPABASE_URL?.replace(/\/+$/, '');
+const supabaseAnonKey = process.env.SUPABASE_ANON_KEY;
 
 if (!apiKey) {
   console.error('OPENAI_API_KEY is missing.');
@@ -31,6 +36,54 @@ app.use('/api', rateLimit({
   standardHeaders: 'draft-7',
   legacyHeaders: false,
 }));
+
+// Fail closed: AI endpoints are available only to users with a valid Supabase session.
+async function requireSupabaseUser(req, res, next) {
+  const authorization = req.get('authorization') || '';
+  const tokenMatch = authorization.match(/^Bearer\s+(.+)$/i);
+
+  if (!tokenMatch) {
+    return res.status(401).json({ error: 'Please sign in to use MeccaFix AI features.' });
+  }
+
+  if (!supabaseUrl || !supabaseAnonKey) {
+    console.error('Supabase authentication is not configured on the backend.');
+    return res.status(503).json({ error: 'MeccaFix authentication is temporarily unavailable.' });
+  }
+
+  try {
+    const response = await fetch(`${supabaseUrl}/auth/v1/user`, {
+      method: 'GET',
+      headers: {
+        apikey: supabaseAnonKey,
+        Authorization: `Bearer ${tokenMatch[1]}`,
+      },
+      signal: AbortSignal.timeout(8000),
+    });
+
+    if (response.status === 401 || response.status === 403) {
+      return res.status(401).json({ error: 'Your session has expired. Please sign in again.' });
+    }
+
+    if (!response.ok) {
+      console.error('Supabase session verification returned:', response.status);
+      return res.status(503).json({ error: 'MeccaFix could not verify your session. Please try again.' });
+    }
+
+    const user = await response.json();
+    if (!user?.id) {
+      return res.status(401).json({ error: 'Your session is invalid. Please sign in again.' });
+    }
+
+    req.authUser = { id: user.id };
+    return next();
+  } catch (error) {
+    console.error('Supabase session verification failed:', error?.name || 'UnknownError');
+    return res.status(503).json({ error: 'MeccaFix could not verify your session. Please try again.' });
+  }
+}
+
+app.use('/api', requireSupabaseUser);
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -245,10 +298,11 @@ app.get('/reset-password', (_req, res) => {
 
   const safeUrl = JSON.stringify(supabaseUrl);
   const safeKey = JSON.stringify(supabaseKey);
+  const safeOrigin = new URL(supabaseUrl).origin;
 
   res.setHeader(
     'Content-Security-Policy',
-    "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src https://zffeuaceubtkpowmxcck.supabase.co; form-action 'self';"
+    `default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src ${safeOrigin}; form-action 'self';`
   );
 
   res.setHeader('Cache-Control', 'no-store');

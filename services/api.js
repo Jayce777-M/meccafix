@@ -1,10 +1,29 @@
 import axios from 'axios';
+import { supabase } from './supabase';
 
 const API_BASE_URL = process.env.EXPO_PUBLIC_API_URL;
-console.log('MeccaFix API URL:', API_BASE_URL);
 if (!API_BASE_URL) console.warn('EXPO_PUBLIC_API_URL is not set. Add it to the app .env file and restart Expo.');
 
 const api = axios.create({ baseURL: API_BASE_URL, timeout: 120000, headers: { Accept: 'application/json' } });
+
+// Every AI request must be associated with the currently signed-in Supabase user.
+// The backend independently validates this access token before calling OpenAI.
+api.interceptors.request.use(async (config) => {
+  const { data, error } = await supabase.auth.getSession();
+
+  if (error) {
+    throw new Error('Your session could not be verified. Please sign in again.');
+  }
+
+  const accessToken = data?.session?.access_token;
+  if (!accessToken) {
+    throw new Error('Please sign in to use MeccaFix AI features.');
+  }
+
+  config.headers = config.headers || {};
+  config.headers.Authorization = `Bearer ${accessToken}`;
+  return config;
+});
 function getErrorMessage(error) {
   return error?.response?.data?.error || error?.message || 'The request failed. Please try again.';
 }
