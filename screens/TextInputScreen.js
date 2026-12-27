@@ -1,5 +1,6 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   Alert,
   View,
@@ -13,9 +14,11 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useFocusEffect } from '@react-navigation/native';
 
 import { sendChat } from '../services/api';
 import BackgroundWrapper from '../components/BackgroundWrapper';
+import DiagnosisCard from '../components/DiagnosisCard';
 import { colors } from '../theme';
 import {
   saveDiagnosisReport,
@@ -23,6 +26,9 @@ import {
   getReportById,
 } from '../services/diagnosisHistory';
 import { getAllVehicles } from '../services/vehicleProfiles';
+import { getUserScopedStorageKey } from '../services/userStorage';
+
+const SELECTED_VEHICLE_KEY = '@meccafix_home_selected_vehicle';
 
 export default function TextInputScreen({ route }) {
   const resumeReportId = route?.params?.resumeReportId;
@@ -34,6 +40,7 @@ export default function TextInputScreen({ route }) {
   const [reportId, setReportId] = useState(null);
   const [isResuming, setIsResuming] = useState(false);
   const [reportTitle, setReportTitle] = useState('');
+  const [diagnosis, setDiagnosis] = useState(null);
 
   const [vehicles, setVehicles] = useState([]);
   const [selectedVehicleId, setSelectedVehicleId] = useState(null);
@@ -52,7 +59,19 @@ export default function TextInputScreen({ route }) {
     try {
       setVehiclesLoading(true);
       const savedVehicles = await getAllVehicles();
-      setVehicles(savedVehicles);
+      const safeVehicles = Array.isArray(savedVehicles) ? savedVehicles : [];
+      setVehicles(safeVehicles);
+
+      // Start new diagnoses with the vehicle selected on the Home dashboard.
+      // Resuming a saved report still restores that report's original vehicle.
+      const selectionKey = await getUserScopedStorageKey(SELECTED_VEHICLE_KEY);
+      const homeVehicleId = await AsyncStorage.getItem(selectionKey);
+      const homeVehicleExists = safeVehicles.some(
+        vehicle => vehicle.id === homeVehicleId
+      );
+      if (!resumeReportId) {
+        setSelectedVehicleId(homeVehicleExists ? homeVehicleId : (safeVehicles[0]?.id || null));
+      }
     } catch (error) {
       console.error('Could not load vehicles:', error);
     } finally {
@@ -60,9 +79,11 @@ export default function TextInputScreen({ route }) {
     }
   }, []);
 
-  useEffect(() => {
-    loadVehicles();
-  }, [loadVehicles]);
+  useFocusEffect(
+    useCallback(() => {
+      loadVehicles();
+    }, [loadVehicles])
+  );
 
   const loadSavedConversation = useCallback(async id => {
     if (!id) return;
@@ -88,6 +109,7 @@ export default function TextInputScreen({ route }) {
       setReportId(savedReport.id);
       setReportTitle(savedReport.title || 'Vehicle diagnosis');
       setChatMessages(savedMessages);
+      setDiagnosis(savedReport.diagnosis || null);
       setDescription('');
       setUserMessage('');
 
@@ -129,7 +151,9 @@ export default function TextInputScreen({ route }) {
     setIsLoading(true);
 
     try {
-      const reply = await sendChat(messages, selectedVehicle);
+      const result = await sendChat(messages, selectedVehicle);
+      const reply = result.reply;
+      const structuredDiagnosis = result.diagnosis;
 
       const completedMessages = [
         ...messages,
@@ -137,6 +161,7 @@ export default function TextInputScreen({ route }) {
       ];
 
       setChatMessages(completedMessages);
+      setDiagnosis(structuredDiagnosis);
       setDescription('');
 
       const savedReport = await saveDiagnosisReport({
@@ -147,7 +172,8 @@ export default function TextInputScreen({ route }) {
         input: question,
         messages: completedMessages,
         reply,
-        severity: 'Not assessed',
+        diagnosis: structuredDiagnosis,
+        severity: structuredDiagnosis?.severity || 'Not assessed',
 
         vehicleId: selectedVehicle?.id || null,
         vehicleName: selectedVehicle
@@ -186,7 +212,9 @@ export default function TextInputScreen({ route }) {
     setIsLoading(true);
 
     try {
-      const reply = await sendChat(updatedMessages, selectedVehicle);
+      const result = await sendChat(updatedMessages, selectedVehicle);
+      const reply = result.reply;
+      const structuredDiagnosis = result.diagnosis;
 
       const completedMessages = [
         ...updatedMessages,
@@ -196,9 +224,12 @@ export default function TextInputScreen({ route }) {
       await updateDiagnosisReport(reportId, {
         messages: completedMessages,
         reply,
+        diagnosis: structuredDiagnosis,
+        severity: structuredDiagnosis?.severity || 'Not assessed',
       });
 
       setChatMessages(completedMessages);
+      setDiagnosis(structuredDiagnosis);
       setUserMessage('');
     } catch (error) {
       console.error('Text follow-up error:', error);
@@ -475,6 +506,8 @@ export default function TextInputScreen({ route }) {
                   </Text>
                 </View>
               )}
+
+              <DiagnosisCard diagnosis={diagnosis} />
 
               {chatMessages.map((msg, index) => (
                 <View

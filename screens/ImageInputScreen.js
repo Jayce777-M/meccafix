@@ -1,5 +1,6 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   View,
   Text,
@@ -14,16 +15,21 @@ import {
   Platform,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useFocusEffect } from '@react-navigation/native';
 import * as ImagePicker from 'expo-image-picker';
 
 import { sendChat, sendImage } from '../services/api';
 import BackgroundWrapper from '../components/BackgroundWrapper';
+import DiagnosisCard from '../components/DiagnosisCard';
 import { colors } from '../theme';
 import {
   saveDiagnosisReport,
   updateDiagnosisReport,
 } from '../services/diagnosisHistory';
 import { getAllVehicles } from '../services/vehicleProfiles';
+import { getUserScopedStorageKey } from '../services/userStorage';
+
+const SELECTED_VEHICLE_KEY = '@meccafix_home_selected_vehicle';
 
 export default function ImageInputScreen() {
   const [imageUri, setImageUri] = useState(null);
@@ -33,6 +39,7 @@ export default function ImageInputScreen() {
   const [responseText, setResponseText] = useState(null);
   const [reportId, setReportId] = useState(null);
   const [diagnosisVehicle, setDiagnosisVehicle] = useState(null);
+  const [diagnosis, setDiagnosis] = useState(null);
 
   // Vehicle profile state
   const [vehicles, setVehicles] = useState([]);
@@ -52,7 +59,16 @@ export default function ImageInputScreen() {
     try {
       setVehiclesLoading(true);
       const savedVehicles = await getAllVehicles();
-      setVehicles(savedVehicles);
+      const safeVehicles = Array.isArray(savedVehicles) ? savedVehicles : [];
+      setVehicles(safeVehicles);
+
+      // Use the Home dashboard's selected vehicle as the diagnosis default.
+      const selectionKey = await getUserScopedStorageKey(SELECTED_VEHICLE_KEY);
+      const homeVehicleId = await AsyncStorage.getItem(selectionKey);
+      const homeVehicleExists = safeVehicles.some(
+        vehicle => vehicle.id === homeVehicleId
+      );
+      setSelectedVehicleId(homeVehicleExists ? homeVehicleId : (safeVehicles[0]?.id || null));
     } catch (error) {
       console.error('Could not load vehicles:', error);
     } finally {
@@ -60,9 +76,11 @@ export default function ImageInputScreen() {
     }
   }, []);
 
-  useEffect(() => {
-    loadVehicles();
-  }, [loadVehicles]);
+  useFocusEffect(
+    useCallback(() => {
+      loadVehicles();
+    }, [loadVehicles])
+  );
 
   const submitImageToGPT = async (uri, vehicle) => {
     setDiagnosisVehicle(vehicle ? { ...vehicle } : null);
@@ -78,7 +96,9 @@ export default function ImageInputScreen() {
       const mimeType =
         extension === 'png' ? 'image/png' : 'image/jpeg';
 
-      const reply = await sendImage(uri, mimeType, vehicle);
+      const result = await sendImage(uri, mimeType, vehicle);
+      const reply = result.reply;
+      const structuredDiagnosis = result.diagnosis;
 
       const completedMessages = [
         { role: 'assistant', content: reply },
@@ -86,6 +106,7 @@ export default function ImageInputScreen() {
 
       setResponseText(reply);
       setChatMessages(completedMessages);
+      setDiagnosis(structuredDiagnosis);
 
       const savedReport = await saveDiagnosisReport({
         title: vehicle
@@ -95,7 +116,8 @@ export default function ImageInputScreen() {
         imageUri: uri,
         messages: completedMessages,
         reply,
-        severity: 'Not assessed',
+        diagnosis: structuredDiagnosis,
+        severity: structuredDiagnosis?.severity || 'Not assessed',
 
         // Save vehicle details as individual fields
         vehicleId: vehicle?.id || null,
@@ -181,7 +203,9 @@ export default function ImageInputScreen() {
     setIsLoading(true);
 
     try {
-      const reply = await sendChat(updated, diagnosisVehicle);
+      const result = await sendChat(updated, diagnosisVehicle);
+      const reply = result.reply;
+      const structuredDiagnosis = result.diagnosis;
 
       const completedMessages = [
         ...updated,
@@ -191,10 +215,13 @@ export default function ImageInputScreen() {
       await updateDiagnosisReport(reportId, {
         messages: completedMessages,
         reply,
+        diagnosis: structuredDiagnosis,
+        severity: structuredDiagnosis?.severity || 'Not assessed',
       });
 
       setChatMessages(completedMessages);
       setResponseText(reply);
+      setDiagnosis(structuredDiagnosis);
       setUserMessage('');
     } catch (error) {
       Alert.alert(
@@ -209,6 +236,7 @@ export default function ImageInputScreen() {
   const resetImage = () => {
     setImageUri(null);
     setResponseText(null);
+    setDiagnosis(null);
     setChatMessages([]);
     setReportId(null);
     setDiagnosisVehicle(null);
@@ -491,6 +519,8 @@ export default function ImageInputScreen() {
                   </Text>
                 </View>
               )}
+
+              <DiagnosisCard diagnosis={diagnosis} />
 
               {chatMessages.map((message, index) => (
                 <View

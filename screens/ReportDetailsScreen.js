@@ -59,6 +59,60 @@ const getVehicleDisplayName = (vehicle) => {
   return 'Not specified';
 };
 
+// Keep severity labels supplied by the saved report; do not infer a diagnosis.
+const getSeverityConfig = (value) => {
+  const severity = String(value || '').trim();
+  const normalized = severity.toLowerCase();
+
+  if (!severity) {
+    return {
+      label: 'Not assessed',
+      color: colors.muted,
+      background: '#1B2D40',
+      icon: 'help-circle-outline',
+      urgent: false,
+    };
+  }
+
+  if (/critical|emergency|urgent|high|severe/.test(normalized)) {
+    return {
+      label: severity,
+      color: '#FF647C',
+      background: '#3B2030',
+      icon: 'alert-circle',
+      urgent: true,
+    };
+  }
+
+  if (/moderate|medium/.test(normalized)) {
+    return {
+      label: severity,
+      color: '#F4B95F',
+      background: '#3A3021',
+      icon: 'warning',
+      urgent: false,
+    };
+  }
+
+  if (/low|minor|routine/.test(normalized)) {
+    return {
+      label: severity,
+      color: colors.success,
+      background: '#17352F',
+      icon: 'checkmark-circle',
+      urgent: false,
+    };
+  }
+
+  return {
+    label: severity,
+    color: colors.cyan,
+    background: '#153B58',
+    icon: 'information-circle-outline',
+    urgent: false,
+  };
+};
+
 export default function ReportDetailsScreen({ route, navigation }) {
   const { reportId } = route.params || {};
 
@@ -391,6 +445,7 @@ export default function ReportDetailsScreen({ route, navigation }) {
   const messages = Array.isArray(report.messages)
     ? report.messages
     : [];
+  const severity = getSeverityConfig(report.severity);
 
   return (
     <BackgroundWrapper>
@@ -413,6 +468,33 @@ export default function ReportDetailsScreen({ route, navigation }) {
         <Text style={styles.date}>
           Saved {formatDate(report.createdAt)}
         </Text>
+
+        <View style={styles.severityHero}>
+          <View style={[styles.severityIconWrap, { backgroundColor: severity.background }]}>
+            <Ionicons name={severity.icon} size={21} color={severity.color} />
+          </View>
+          <View style={styles.severityCopy}>
+            <Text style={styles.severityEyebrow}>AI SEVERITY ASSESSMENT</Text>
+            <Text style={[styles.severityValue, { color: severity.color }]}>
+              {severity.label}
+            </Text>
+          </View>
+          <View style={[styles.severityPill, { backgroundColor: severity.background }]}>
+            <View style={[styles.severityDot, { backgroundColor: severity.color }]} />
+            <Text style={[styles.severityPillText, { color: severity.color }]}>STATUS</Text>
+          </View>
+        </View>
+
+        {severity.urgent ? (
+          <View style={styles.urgentNotice}>
+            <Ionicons name="warning" size={19} color="#FF8798" />
+            <Text style={styles.urgentNoticeText}>
+              This report is marked as {severity.label.toLowerCase()}. Avoid driving
+              if the vehicle may be unsafe, and arrange a prompt inspection by a
+              qualified mechanic.
+            </Text>
+          </View>
+        ) : null}
 
         <Pressable
           style={({ pressed }) => [
@@ -503,9 +585,9 @@ export default function ReportDetailsScreen({ route, navigation }) {
 
           <View style={styles.metadataRow}>
             <Ionicons
-              name="alert-circle-outline"
+              name={severity.icon}
               size={19}
-              color={colors.cyan}
+              color={severity.color}
             />
             <View style={styles.metadataCopy}>
               <Text style={styles.metadataLabel}>SEVERITY</Text>
@@ -539,7 +621,7 @@ export default function ReportDetailsScreen({ route, navigation }) {
         ) : null}
 
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>DIAGNOSIS CONVERSATION</Text>
+          <Text style={styles.sectionTitle}>DIAGNOSIS & AI FINDINGS</Text>
 
           {messages.length > 0 ? (
             messages.map((message, index) => (
@@ -627,6 +709,73 @@ const styles = StyleSheet.create({
     color: colors.muted,
     fontSize: 11,
     marginTop: 8,
+  },
+  severityHero: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 17,
+    padding: 14,
+    marginTop: 18,
+  },
+  severityIconWrap: {
+    width: 42,
+    height: 42,
+    borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  severityCopy: {
+    flex: 1,
+    marginLeft: 12,
+  },
+  severityEyebrow: {
+    color: colors.muted,
+    fontSize: 8,
+    fontWeight: '800',
+    letterSpacing: 1,
+  },
+  severityValue: {
+    fontSize: 16,
+    fontWeight: '800',
+    marginTop: 4,
+  },
+  severityPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: 20,
+    paddingHorizontal: 9,
+    paddingVertical: 6,
+  },
+  severityDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    marginRight: 6,
+  },
+  severityPillText: {
+    fontSize: 8,
+    fontWeight: '900',
+    letterSpacing: 0.7,
+  },
+  urgentNotice: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    backgroundColor: '#351F2A',
+    borderWidth: 1,
+    borderColor: '#713447',
+    borderRadius: 14,
+    padding: 13,
+    marginTop: 11,
+    gap: 9,
+  },
+  urgentNoticeText: {
+    color: '#FFD9DF',
+    fontSize: 11,
+    lineHeight: 17,
+    flex: 1,
   },
   continueButton: {
     minHeight: 54,

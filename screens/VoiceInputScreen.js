@@ -1,5 +1,6 @@
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   View,
   Text,
@@ -13,6 +14,7 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useFocusEffect } from '@react-navigation/native';
 import {
   useAudioRecorder,
   AudioModule,
@@ -23,12 +25,16 @@ import {
 
 import { sendChat, sendVoice } from '../services/api';
 import BackgroundWrapper from '../components/BackgroundWrapper';
+import DiagnosisCard from '../components/DiagnosisCard';
 import { colors } from '../theme';
 import {
   saveDiagnosisReport,
   updateDiagnosisReport,
 } from '../services/diagnosisHistory';
 import { getAllVehicles } from '../services/vehicleProfiles';
+import { getUserScopedStorageKey } from '../services/userStorage';
+
+const SELECTED_VEHICLE_KEY = '@meccafix_home_selected_vehicle';
 
 export default function VoiceInputScreen() {
   const audioRecorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
@@ -41,20 +47,32 @@ export default function VoiceInputScreen() {
   const [isStarting, setIsStarting] = useState(false);
   const [reportId, setReportId] = useState(null);
   const [diagnosisVehicle, setDiagnosisVehicle] = useState(null);
+  const [diagnosis, setDiagnosis] = useState(null);
 
   const [vehicles, setVehicles] = useState([]);
   const [selectedVehicleId, setSelectedVehicleId] = useState(null);
   const [showVehiclePicker, setShowVehiclePicker] = useState(false);
   const [vehiclesLoading, setVehiclesLoading] = useState(true);
 
-  useEffect(() => {
-    loadVehicles();
-  }, []);
+  useFocusEffect(
+    useCallback(() => {
+      loadVehicles();
+    }, [])
+  );
 
   const loadVehicles = async () => {
     try {
       const savedVehicles = await getAllVehicles();
-      setVehicles(Array.isArray(savedVehicles) ? savedVehicles : []);
+      const safeVehicles = Array.isArray(savedVehicles) ? savedVehicles : [];
+      setVehicles(safeVehicles);
+
+      // Use the Home dashboard's selected vehicle as the diagnosis default.
+      const selectionKey = await getUserScopedStorageKey(SELECTED_VEHICLE_KEY);
+      const homeVehicleId = await AsyncStorage.getItem(selectionKey);
+      const homeVehicleExists = safeVehicles.some(
+        vehicle => vehicle.id === homeVehicleId
+      );
+      setSelectedVehicleId(homeVehicleExists ? homeVehicleId : (safeVehicles[0]?.id || null));
     } catch (error) {
       console.error('Failed to load vehicles:', error);
       Alert.alert('Garage error', 'Could not load your saved vehicles.');
@@ -135,6 +153,7 @@ export default function VoiceInputScreen() {
 
       const text = result.transcript || '';
       const reply = result.reply || '';
+      const structuredDiagnosis = result.diagnosis || null;
 
       if (!reply) {
         throw new Error('The AI did not return a diagnosis.');
@@ -147,6 +166,7 @@ export default function VoiceInputScreen() {
 
       setTranscript(text);
       setChatMessages(completedMessages);
+      setDiagnosis(structuredDiagnosis);
 
       const vehicleDetails = vehicleForDiagnosis
         ? {
@@ -172,7 +192,8 @@ export default function VoiceInputScreen() {
         transcript: text,
         messages: completedMessages,
         reply,
-        severity: 'Not assessed',
+        diagnosis: structuredDiagnosis,
+        severity: structuredDiagnosis?.severity || 'Not assessed',
         ...vehicleDetails,
       });
 
@@ -204,7 +225,9 @@ export default function VoiceInputScreen() {
     setIsLoading(true);
 
     try {
-      const reply = await sendChat(updatedMessages, diagnosisVehicle);
+      const result = await sendChat(updatedMessages, diagnosisVehicle);
+      const reply = result.reply;
+      const structuredDiagnosis = result.diagnosis;
 
       const completedMessages = [
         ...updatedMessages,
@@ -217,9 +240,12 @@ export default function VoiceInputScreen() {
       await updateDiagnosisReport(reportId, {
         messages: completedMessages,
         reply,
+        diagnosis: structuredDiagnosis,
+        severity: structuredDiagnosis?.severity || 'Not assessed',
       });
 
       setChatMessages(completedMessages);
+      setDiagnosis(structuredDiagnosis);
       setUserMessage('');
     } catch (error) {
       console.error('Voice follow-up failed:', error);
@@ -489,6 +515,8 @@ export default function VoiceInputScreen() {
                   </Text>
                 </View>
               )}
+
+              <DiagnosisCard diagnosis={diagnosis} />
 
               {chatMessages.map((message, index) => (
                 <View

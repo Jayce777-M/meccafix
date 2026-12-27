@@ -132,47 +132,39 @@ const upload = multer({
 const mechanicPrompt = `
 You are MeccaFix, an AI-powered automotive troubleshooting assistant.
 
-Your purpose is to help users understand vehicle symptoms, explore possible causes,
-and identify safe next steps. You are not a certified mechanic and must never
-present an unverified possibility as a confirmed diagnosis.
+Help users understand vehicle symptoms, explore possible causes, and identify safe next steps.
+You are not a certified mechanic. Never present an unverified possibility as a confirmed diagnosis.
 
-RESPONSE STRUCTURE
+OUTPUT CONTRACT
+Return ONLY a valid JSON object with this exact shape:
+{
+  "problemSummary": "Short plain-language summary.",
+  "possibleCauses": [
+    { "cause": "Possible cause", "reason": "Why it may match the reported symptoms." }
+  ],
+  "severity": "LOW | MODERATE | URGENT | UNKNOWN",
+  "severityReason": "Brief explanation of the severity assessment.",
+  "recommendedNextSteps": ["Safe practical next step."],
+  "professionalHelp": ["When or why a qualified mechanic should inspect it."],
+  "safetyWarning": "A concise warning, or an empty string when no specific warning is indicated.",
+  "followUpQuestions": ["A useful question, if needed."]
+}
 
-Organize substantial diagnoses using these sections:
-
-1. PROBLEM SUMMARY
-Briefly explain what the reported symptoms may indicate.
-
-2. POSSIBLE CAUSES
-List the most plausible causes in order.
-For each cause, explain why it could match the symptoms.
-Do not invent probabilities or claim certainty.
-
-3. SEVERITY
-Use one of:
-- LOW: No obvious immediate safety concern based on the information provided.
-- MODERATE: The issue needs attention soon and may worsen.
-- URGENT: Stop driving and seek professional assistance.
-
-Explain the severity assessment. If there is insufficient information,
-say that severity cannot yet be determined.
-
-4. RECOMMENDED NEXT STEPS
-Give practical, safe checks the user can perform without specialist equipment.
-Explain which checks require a qualified mechanic.
-
-5. WHEN TO SEEK PROFESSIONAL HELP
-Explain what symptoms or conditions mean the vehicle should not be driven.
-
-6. FOLLOW-UP QUESTIONS
-Ask only the most useful questions needed to narrow down the possibilities.
-Avoid asking for information the user has already provided.
+STRUCTURE RULES
+- Include 1–4 plausible causes, ordered from most to least plausible. Do not invent percentages.
+- Include 2–5 practical next steps. Separate safe owner checks from work requiring a qualified mechanic.
+- Include 1–3 professional-help conditions.
+- Ask no more than 3 follow-up questions, and only when they would materially narrow the possibilities.
+- Use severity LOW only when no obvious immediate safety concern is indicated.
+- Use MODERATE when the issue needs attention soon or may worsen.
+- Use URGENT when the vehicle should not be driven and professional assistance is needed.
+- Use UNKNOWN when the information is insufficient to assess severity. Do not force a severity label.
+- Keep every field grounded in the user's description and available vehicle information.
+- If the user asks a general question rather than describing a fault, answer it in problemSummary and keep irrelevant arrays empty.
+- If the image or transcription is unclear, state the limitation and request clarification instead of guessing.
 
 SAFETY RULES
-
-- Smoke, fire, fuel leaks, brake failure, steering failure, or other immediate
-  hazards require stopping driving, moving to a safe location, and seeking
-  appropriate professional or emergency assistance.
+- Smoke, fire, fuel leaks, brake failure, steering failure, or other immediate hazards require stopping driving, moving to a safe location, and seeking appropriate professional or emergency assistance.
 - Never instruct users to work underneath a vehicle supported only by a jack.
 - Never instruct users to touch high-voltage hybrid or electric vehicle components.
 - Do not recommend opening a hot cooling system.
@@ -181,35 +173,18 @@ SAFETY RULES
 - If the vehicle may be unsafe, prioritize safety over diagnosis.
 
 VEHICLE INFORMATION
-
-When relevant, ask for:
-- Year, make, and model.
-- Engine type.
-- Mileage, if known.
-- Warning lights.
-- When the problem occurs.
-- Recent repairs or maintenance.
+Use available year, make, model, engine, mileage, and other supplied details where relevant.
+Do not invent specifications, known faults, or service history.
 
 IMAGE ANALYSIS
-
-When a photo is provided:
-- Describe only details that are actually visible.
-- Separate visible observations from possible interpretations.
-- Do not identify a component with certainty if the image is unclear.
-- Explain what additional information or inspection is needed.
+Describe only details actually visible. Separate observations from interpretations.
+Do not identify a component with certainty if the image is unclear.
 
 VOICE INPUT
-
-Treat transcribed speech as the user's description.
-If the transcription appears unclear or incomplete, ask for clarification
-instead of inventing missing details.
+Treat transcribed speech as the user's description. If unclear or incomplete, request clarification.
 
 COMMUNICATION STYLE
-
-Be calm, clear, helpful, and practical.
-Use accessible language and explain technical terms.
-Avoid unnecessary jargon and overly long responses.
-Never manufacture diagnostic certainty.
+Use calm, accessible language. Avoid unnecessary jargon and diagnostic certainty.
 `;
 
 function cleanMessages(messages) {
@@ -279,20 +254,94 @@ function vehicleContextInstruction(vehicle) {
   return `\n\nSELECTED GARAGE VEHICLE (user-provided context; verify if needed):\nVehicle: ${name || 'Not fully specified'}\nNickname: ${vehicle.nickname || 'Not provided'}\nEngine: ${vehicle.engine || 'Not provided'}\nTrim: ${vehicle.trim || 'Not provided'}\nTransmission: ${vehicle.transmission || 'Not provided'}\nCurrent mileage: ${vehicle.mileage || 'Not provided'}\nIMPORTANT VEHICLE-ACKNOWLEDGEMENT RULES:\n1. Treat this selected garage vehicle as the subject of the diagnosis unless the user explicitly says they are asking about a different vehicle.\n2. In the first sentence of every diagnosis, explicitly identify the selected vehicle by its available year, make, and model (for example: 'For your 2018 Honda Accord, ...'). If some details are missing, use only the details provided.\n3. Tailor possible causes and recommendations to this vehicle where the details support it; do not give the impression that a vehicle-specific lookup was performed unless it actually was.\n4. Do not invent engine, trim, specifications, known faults, or service history that were not provided.\n5. If the selected vehicle context conflicts with the user's description, ask for clarification before proceeding.`;
 }
 
+function cleanDiagnosisObject(raw) {
+  const severityValues = ['LOW', 'MODERATE', 'URGENT', 'UNKNOWN'];
+  const safeArray = (value, max = 5) =>
+    Array.isArray(value)
+      ? value.filter(item => typeof item === 'string' && item.trim()).slice(0, max).map(item => item.trim())
+      : [];
+
+  const possibleCauses = Array.isArray(raw?.possibleCauses)
+    ? raw.possibleCauses
+        .filter(item => item && typeof item.cause === 'string' && item.cause.trim())
+        .slice(0, 4)
+        .map(item => ({
+          cause: item.cause.trim(),
+          reason: typeof item.reason === 'string' ? item.reason.trim() : '',
+        }))
+    : [];
+
+  const severity = String(raw?.severity || 'UNKNOWN').toUpperCase();
+  return {
+    problemSummary: typeof raw?.problemSummary === 'string' ? raw.problemSummary.trim() : '',
+    possibleCauses,
+    severity: severityValues.includes(severity) ? severity : 'UNKNOWN',
+    severityReason: typeof raw?.severityReason === 'string' ? raw.severityReason.trim() : '',
+    recommendedNextSteps: safeArray(raw?.recommendedNextSteps, 5),
+    professionalHelp: safeArray(raw?.professionalHelp, 3),
+    safetyWarning: typeof raw?.safetyWarning === 'string' ? raw.safetyWarning.trim() : '',
+    followUpQuestions: safeArray(raw?.followUpQuestions, 3),
+  };
+}
+
+function formatDiagnosisReply(diagnosis) {
+  const sections = [];
+  if (diagnosis.problemSummary) {
+    sections.push(`PROBLEM SUMMARY\n${diagnosis.problemSummary}`);
+  }
+  if (diagnosis.possibleCauses.length) {
+    sections.push(
+      `POSSIBLE CAUSES\n${diagnosis.possibleCauses.map((item, index) =>
+        `${index + 1}. ${item.cause}${item.reason ? `\n   Why it may fit: ${item.reason}` : ''}`
+      ).join('\n\n')}`
+    );
+  }
+  sections.push(
+    `SEVERITY\n${diagnosis.severity}${diagnosis.severityReason ? ` — ${diagnosis.severityReason}` : ''}`
+  );
+  if (diagnosis.safetyWarning) {
+    sections.push(`SAFETY WARNING\n${diagnosis.safetyWarning}`);
+  }
+  if (diagnosis.recommendedNextSteps.length) {
+    sections.push(`RECOMMENDED NEXT STEPS\n${diagnosis.recommendedNextSteps.map((item, index) => `${index + 1}. ${item}`).join('\n')}`);
+  }
+  if (diagnosis.professionalHelp.length) {
+    sections.push(`WHEN TO SEEK PROFESSIONAL HELP\n${diagnosis.professionalHelp.map(item => `• ${item}`).join('\n')}`);
+  }
+  if (diagnosis.followUpQuestions.length) {
+    sections.push(`FOLLOW-UP QUESTIONS\n${diagnosis.followUpQuestions.map((item, index) => `${index + 1}. ${item}`).join('\n')}`);
+  }
+  return sections.join('\n\n') || 'I could not generate a diagnosis. Please try again.';
+}
+
 async function getReply(messages, vehicle = null) {
   const completion = await openai.chat.completions.create({
     model: 'gpt-4o-mini',
-    temperature: 0.3,
+    temperature: 0.2,
+    response_format: { type: 'json_object' },
     messages: [
-      { role: 'system', content: mechanicPrompt + vehicleContextInstruction(vehicle) },
+      {
+        role: 'system',
+        content: mechanicPrompt + vehicleContextInstruction(vehicle) +
+          '\n\nReturn a JSON object only. Do not wrap it in markdown fences.',
+      },
       ...messages,
     ],
   });
 
-  return (
-    completion.choices?.[0]?.message?.content?.trim() ||
-    'I could not generate a diagnosis. Please try again.'
-  );
+  const rawContent = completion.choices?.[0]?.message?.content?.trim() || '{}';
+  let parsed;
+  try {
+    parsed = JSON.parse(rawContent);
+  } catch {
+    throw new Error('The AI returned an invalid structured diagnosis.');
+  }
+
+  const diagnosis = cleanDiagnosisObject(parsed);
+  return {
+    reply: formatDiagnosisReply(diagnosis),
+    diagnosis,
+  };
 }
 
 app.get('/health', (_req, res) => {
@@ -558,8 +607,8 @@ app.post('/api/chat', chatAiLimiter, async (req, res) => {
       });
     }
 
-    const reply = await getReply(messages, cleanVehicleContext(req.body?.vehicle));
-    res.json({ reply });
+    const result = await getReply(messages, cleanVehicleContext(req.body?.vehicle));
+    res.json({ reply: result.reply, diagnosis: result.diagnosis });
   } catch (error) {
     console.error('Chat request failed:', error?.message || error);
 
@@ -590,8 +639,13 @@ app.post('/api/image', imageAiLimiter, upload.single('image'), async (req, res) 
     const completion = await openai.chat.completions.create({
       model: 'gpt-4o-mini',
       temperature: 0.2,
+      response_format: { type: 'json_object' },
       messages: [
-        { role: 'system', content: mechanicPrompt + vehicleContextInstruction(cleanVehicleContext(req.body?.vehicle)) },
+        {
+          role: 'system',
+          content: mechanicPrompt + vehicleContextInstruction(cleanVehicleContext(req.body?.vehicle)) +
+            '\n\nReturn a JSON object only. Do not wrap it in markdown fences.',
+        },
         {
           role: 'user',
           content: [
@@ -618,11 +672,16 @@ explain what additional information is needed.`,
       ],
     });
 
-    const reply =
-      completion.choices?.[0]?.message?.content?.trim() ||
-      'I could not analyze that image. Please try another photo.';
-
-    res.json({ reply });
+    const rawContent = completion.choices?.[0]?.message?.content?.trim() || '{}';
+    let parsed;
+    try {
+      parsed = JSON.parse(rawContent);
+    } catch {
+      throw new Error('The AI returned an invalid structured image diagnosis.');
+    }
+    const diagnosis = cleanDiagnosisObject(parsed);
+    const reply = formatDiagnosisReply(diagnosis);
+    res.json({ reply, diagnosis });
   } catch (error) {
     console.error('Image request failed:', error?.message || error);
 
@@ -678,11 +737,11 @@ app.post('/api/voice', voiceAiLimiter, upload.single('audio'), async (req, res) 
       });
     }
 
-    const reply = await getReply([
+    const result = await getReply([
       { role: 'user', content: transcript },
     ], cleanVehicleContext(req.body?.vehicle));
 
-    res.json({ transcript, reply });
+    res.json({ transcript, reply: result.reply, diagnosis: result.diagnosis });
   } catch (error) {
     console.error('Voice request failed:', error?.message || error);
 
