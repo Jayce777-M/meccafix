@@ -91,6 +91,20 @@ npm run dev
 
 The backend health endpoint is available at `http://localhost:3000/health`.
 
+### 3. Run backend tests
+
+The backend uses Node.js's built-in test runner, so no separate test framework is required.
+
+From the `backend/` directory:
+
+```bash
+npm test
+```
+
+The automated suite checks the health and status endpoints, unauthenticated API access, malformed JSON handling, and core input/diagnosis normalization helpers. Tests run without OpenAI or Supabase credentials and do not make paid AI requests.
+
+GitHub Actions runs the backend test suite on pushes to `main` and `production-readiness`, and on pull requests targeting `main`.
+
 ## Security
 
 - Never commit `.env` files, access tokens, private keys, or service-role credentials.
