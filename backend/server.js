@@ -8,7 +8,6 @@ import rateLimit from 'express-rate-limit';
 import OpenAI, { toFile } from 'openai';
 
 const app = express();
-
 // Render runs behind a reverse proxy.
 app.set('trust proxy', 1);
 const port = Number(process.env.PORT || 3000);
@@ -27,9 +26,12 @@ app.disable('x-powered-by');
 app.use(helmet({
   contentSecurityPolicy: false,
 }));
-app.use(cors({ origin: true }));
+// Native Android/iOS clients are not subject to browser CORS enforcement.
+ // Keep cross-origin browser access disabled until the web client is introduced.
+app.use(cors({ origin: false }));
 app.use(express.json({ limit: '1mb' }));
 
+// Keep the current 30 requests/minute per client IP limit.
 app.use('/api', rateLimit({
   windowMs: 60 * 1000,
   limit: 30,
@@ -569,6 +571,25 @@ app.post('/api/voice', upload.single('audio'), async (req, res) => {
     if (!req.file) {
       return res.status(400).json({
         error: 'Please record an audio message.',
+      });
+    }
+
+    // Accept common audio formats used by mobile recording clients.
+    // Do not pass arbitrary uploaded file types to the transcription service.
+    const allowedAudioTypes = [
+      'audio/mp4',
+      'audio/m4a',
+      'audio/x-m4a',
+      'audio/mpeg',
+      'audio/wav',
+      'audio/x-wav',
+      'audio/webm',
+      'audio/ogg',
+    ];
+
+    if (!allowedAudioTypes.includes(String(req.file.mimetype || '').toLowerCase())) {
+      return res.status(415).json({
+        error: 'Please upload a supported audio recording (M4A, MP3, WAV, WEBM, or OGG).',
       });
     }
 
