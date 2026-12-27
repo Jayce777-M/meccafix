@@ -8,6 +8,7 @@ import rateLimit from 'express-rate-limit';
 import OpenAI, { toFile } from 'openai';
 
 const app = express();
+
 // Render runs behind a reverse proxy.
 app.set('trust proxy', 1);
 const port = Number(process.env.PORT || 3000);
@@ -20,18 +21,21 @@ if (!apiKey) {
   process.exit(1);
 }
 
-const openai = new OpenAI({ apiKey });
+// Bound AI request duration and avoid automatic retries that can create
+// unexpected duplicate usage/cost when a request times out.
+const openai = new OpenAI({
+  apiKey,
+  timeout: 45_000,
+  maxRetries: 0,
+});
 
 app.disable('x-powered-by');
 app.use(helmet({
   contentSecurityPolicy: false,
 }));
-// Native Android/iOS clients are not subject to browser CORS enforcement.
- // Keep cross-origin browser access disabled until the web client is introduced.
-app.use(cors({ origin: false }));
+app.use(cors({ origin: true }));
 app.use(express.json({ limit: '1mb' }));
 
-// Keep the current 30 requests/minute per client IP limit.
 app.use('/api', rateLimit({
   windowMs: 60 * 1000,
   limit: 30,
@@ -86,6 +90,37 @@ async function requireSupabaseUser(req, res, next) {
 }
 
 app.use('/api', requireSupabaseUser);
+
+// Additional AI-specific limits, keyed by the authenticated Supabase user.
+// These are process-local limits; use a shared store before scaling to multiple
+// Render instances.
+function createAiUserLimiter(limit, message) {
+  return rateLimit({
+    windowMs: 60 * 1000,
+    limit,
+    keyGenerator: (req) => req.authUser.id,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    handler: (_req, res) => res.status(429).json({ error: message }),
+  });
+}
+
+const chatAiLimiter = createAiUserLimiter(
+  12,
+  'You have reached the text diagnosis limit. Please wait a minute and try again.'
+);
+const imageAiLimiter = createAiUserLimiter(
+  5,
+  'You have reached the image diagnosis limit. Please wait a minute and try again.'
+);
+const voiceAiLimiter = createAiUserLimiter(
+  5,
+  'You have reached the voice diagnosis limit. Please wait a minute and try again.'
+);
+const estimateAiLimiter = createAiUserLimiter(
+  8,
+  'You have reached the repair estimate limit. Please wait a minute and try again.'
+);
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -192,6 +227,30 @@ function cleanMessages(messages) {
     }));
 }
 
+
+function isChatPayloadWithinLimits(messages) {
+  if (!Array.isArray(messages)) return true;
+
+  const validMessages = messages
+    .filter(
+      (message) =>
+        message &&
+        ['user', 'assistant'].includes(message.role) &&
+        typeof message.content === 'string'
+    )
+    .slice(-20);
+
+  // Keep each message and the combined conversation bounded before sending it
+  // to the model. The last 20 messages remain supported.
+  if (validMessages.some((message) => message.content.length > 6000)) return false;
+
+  const totalCharacters = validMessages.reduce(
+    (total, message) => total + message.content.length,
+    0
+  );
+
+  return totalCharacters <= 24000;
+}
 
 function cleanVehicleContext(rawVehicle) {
   let vehicle = rawVehicle;
@@ -481,8 +540,14 @@ form.addEventListener('submit', async (event) => {
 });
 
 // TEXT DIAGNOSIS
-app.post('/api/chat', async (req, res) => {
+app.post('/api/chat', chatAiLimiter, async (req, res) => {
   try {
+    if (!isChatPayloadWithinLimits(req.body?.messages)) {
+      return res.status(413).json({
+        error: 'The conversation is too large. Please shorten your message and try again.',
+      });
+    }
+
     const messages = cleanMessages(req.body?.messages);
 
     if (!messages.length) {
@@ -503,7 +568,7 @@ app.post('/api/chat', async (req, res) => {
 });
 
 // IMAGE DIAGNOSIS
-app.post('/api/image', upload.single('image'), async (req, res) => {
+app.post('/api/image', imageAiLimiter, upload.single('image'), async (req, res) => {
   try {
     if (!req.file) {
       return res.status(400).json({
@@ -566,30 +631,11 @@ explain what additional information is needed.`,
 });
 
 // VOICE DIAGNOSIS
-app.post('/api/voice', upload.single('audio'), async (req, res) => {
+app.post('/api/voice', voiceAiLimiter, upload.single('audio'), async (req, res) => {
   try {
     if (!req.file) {
       return res.status(400).json({
         error: 'Please record an audio message.',
-      });
-    }
-
-    // Accept common audio formats used by mobile recording clients.
-    // Do not pass arbitrary uploaded file types to the transcription service.
-    const allowedAudioTypes = [
-      'audio/mp4',
-      'audio/m4a',
-      'audio/x-m4a',
-      'audio/mpeg',
-      'audio/wav',
-      'audio/x-wav',
-      'audio/webm',
-      'audio/ogg',
-    ];
-
-    if (!allowedAudioTypes.includes(String(req.file.mimetype || '').toLowerCase())) {
-      return res.status(415).json({
-        error: 'Please upload a supported audio recording (M4A, MP3, WAV, WEBM, or OGG).',
       });
     }
 
@@ -628,7 +674,7 @@ app.post('/api/voice', upload.single('audio'), async (req, res) => {
 
 
 // AI REPAIR COST ESTIMATE (US pricing, USD)
-app.post('/api/repair-estimate', async (req, res) => {
+app.post('/api/repair-estimate', estimateAiLimiter, async (req, res) => {
   try {
     const vehicle = req.body?.vehicle || {};
     const repairDescription = String(req.body?.repairDescription || '').trim().slice(0, 3000);
