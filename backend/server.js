@@ -203,6 +203,9 @@ function cleanVehicleContext(rawVehicle) {
     model: String(vehicle.model || '').trim().slice(0, 100),
     nickname: String(vehicle.nickname || '').trim().slice(0, 80),
     mileage: String(vehicle.mileage || '').trim().slice(0, 20),
+    engine: String(vehicle.engine || '').trim().slice(0, 100),
+    trim: String(vehicle.trim || '').trim().slice(0, 80),
+    transmission: String(vehicle.transmission || '').trim().slice(0, 80),
   };
   return clean.year || clean.make || clean.model ? clean : null;
 }
@@ -210,7 +213,7 @@ function cleanVehicleContext(rawVehicle) {
 function vehicleContextInstruction(vehicle) {
   if (!vehicle) return '';
   const name = [vehicle.year, vehicle.make, vehicle.model].filter(Boolean).join(' ');
-  return `\n\nSELECTED GARAGE VEHICLE (user-provided context; verify if needed):\nVehicle: ${name || 'Not fully specified'}\nNickname: ${vehicle.nickname || 'Not provided'}\nCurrent mileage: ${vehicle.mileage || 'Not provided'}\nIMPORTANT VEHICLE-ACKNOWLEDGEMENT RULES:\n1. Treat this selected garage vehicle as the subject of the diagnosis unless the user explicitly says they are asking about a different vehicle.\n2. In the first sentence of every diagnosis, explicitly identify the selected vehicle by its available year, make, and model (for example: 'For your 2018 Honda Accord, ...'). If some details are missing, use only the details provided.\n3. Tailor possible causes and recommendations to this vehicle where the details support it; do not give the impression that a vehicle-specific lookup was performed unless it actually was.\n4. Do not invent engine, trim, specifications, known faults, or service history that were not provided.\n5. If the selected vehicle context conflicts with the user's description, ask for clarification before proceeding.`;
+  return `\n\nSELECTED GARAGE VEHICLE (user-provided context; verify if needed):\nVehicle: ${name || 'Not fully specified'}\nNickname: ${vehicle.nickname || 'Not provided'}\nEngine: ${vehicle.engine || 'Not provided'}\nTrim: ${vehicle.trim || 'Not provided'}\nTransmission: ${vehicle.transmission || 'Not provided'}\nCurrent mileage: ${vehicle.mileage || 'Not provided'}\nIMPORTANT VEHICLE-ACKNOWLEDGEMENT RULES:\n1. Treat this selected garage vehicle as the subject of the diagnosis unless the user explicitly says they are asking about a different vehicle.\n2. In the first sentence of every diagnosis, explicitly identify the selected vehicle by its available year, make, and model (for example: 'For your 2018 Honda Accord, ...'). If some details are missing, use only the details provided.\n3. Tailor possible causes and recommendations to this vehicle where the details support it; do not give the impression that a vehicle-specific lookup was performed unless it actually was.\n4. Do not invent engine, trim, specifications, known faults, or service history that were not provided.\n5. If the selected vehicle context conflicts with the user's description, ask for clarification before proceeding.`;
 }
 
 async function getReply(messages, vehicle = null) {
@@ -628,7 +631,12 @@ app.post('/api/repair-estimate', async (req, res) => {
         },
         {
           role: 'user',
-          content: JSON.stringify({ region: 'United States', currency: 'USD', vehicle: { year: vehicle.year, make: vehicle.make, model: vehicle.model, mileage: vehicle.mileage }, repairDescription }),
+          content: JSON.stringify({
+            region: 'United States',
+            currency: 'USD',
+            vehicle: cleanVehicleContext(vehicle),
+            repairDescription,
+          }),
         },
       ],
     });
@@ -656,7 +664,7 @@ app.post('/api/repair-estimate', async (req, res) => {
 // ERROR HANDLING
 app.use((error, _req, res, _next) => {
   if (error instanceof multer.MulterError) {
-    return res.status(400).json({
+    return res.status(error.code === 'LIMIT_FILE_SIZE' ? 413 : 400).json({
       error:
         error.code === 'LIMIT_FILE_SIZE'
           ? 'The file is too large. Maximum size is 15 MB.'
@@ -664,9 +672,23 @@ app.use((error, _req, res, _next) => {
     });
   }
 
+  // express.json() raises these before a route handler runs.
+  // Return a client error for malformed/oversized request bodies instead of 500.
+  if (error?.type === 'entity.parse.failed') {
+    return res.status(400).json({
+      error: 'The request body contains invalid JSON.',
+    });
+  }
+
+  if (error?.type === 'entity.too.large') {
+    return res.status(413).json({
+      error: 'The request body is too large.',
+    });
+  }
+
   console.error('Unhandled server error:', error?.message || error);
 
-  res.status(500).json({
+  return res.status(500).json({
     error: 'An unexpected server error occurred.',
   });
 });

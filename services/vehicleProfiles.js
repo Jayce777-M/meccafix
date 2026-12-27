@@ -2,6 +2,13 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import { getUserScopedStorageKey } from './userStorage';
+import { deleteDiagnosisReportsForVehicle } from './diagnosisHistory';
+import {
+  deleteMaintenanceRecordsForVehicle,
+  getMaintenanceRecordsForVehicle,
+} from './maintenanceRecords';
+import { clearServiceJournalForVehicle } from './serviceJournal';
+import { cancelMaintenanceNotifications } from './maintenanceNotifications';
 const STORAGE_KEY = '@meccafix/vehicle_profiles';
 
 // Get all saved vehicles
@@ -110,12 +117,44 @@ export async function updateVehicle(id, updates) {
   }
 }
 
-// Delete a vehicle
+// Delete a vehicle and all records/reminders linked to it.
 export async function deleteVehicle(id) {
   try {
-    const vehicles = await getAllVehicles();
-    const updatedVehicles = vehicles.filter(vehicle => vehicle.id !== id);
+    if (!id) return false;
 
+    const vehicles = await getAllVehicles();
+    const vehicleExists = vehicles.some(vehicle => vehicle.id === id);
+    if (!vehicleExists) return false;
+
+    // Cancel OS-level reminders before removing their maintenance records.
+    const maintenanceRecords = await getMaintenanceRecordsForVehicle(id);
+    await Promise.all(
+      maintenanceRecords.map(record => cancelMaintenanceNotifications(record.id))
+    );
+
+    await deleteDiagnosisReportsForVehicle(id);
+    await deleteMaintenanceRecordsForVehicle(id);
+    await clearServiceJournalForVehicle(id);
+
+    const estimatesKey = await getUserScopedStorageKey('@meccafix_saved_repair_estimates');
+    const storedEstimates = await AsyncStorage.getItem(estimatesKey);
+    let estimates = [];
+    if (storedEstimates) {
+      try {
+        const parsed = JSON.parse(storedEstimates);
+        estimates = Array.isArray(parsed) ? parsed : [];
+      } catch (parseError) {
+        console.warn('Saved repair estimates were invalid JSON; clearing that store.');
+      }
+    }
+    await AsyncStorage.setItem(
+      estimatesKey,
+      JSON.stringify(estimates.filter(item =>
+        item.vehicleId !== id && item.vehicle?.id !== id
+      ))
+    );
+
+    const updatedVehicles = vehicles.filter(vehicle => vehicle.id !== id);
     await AsyncStorage.setItem(
       await getUserScopedStorageKey(STORAGE_KEY),
       JSON.stringify(updatedVehicles)
@@ -123,17 +162,21 @@ export async function deleteVehicle(id) {
 
     return true;
   } catch (error) {
-    console.error('Could not delete vehicle:', error);
+    console.error('Could not delete vehicle and related data:', error);
     throw error;
   }
 }
 
-// Delete all saved vehicles
+// Delete all saved vehicles and their linked records.
 export async function clearVehicles() {
   try {
-    await AsyncStorage.removeItem(await getUserScopedStorageKey(STORAGE_KEY));
+    const vehicles = await getAllVehicles();
+    for (const vehicle of vehicles) {
+      await deleteVehicle(vehicle.id);
+    }
+    return true;
   } catch (error) {
-    console.error('Could not clear vehicles:', error);
+    console.error('Could not clear vehicles and related data:', error);
     throw error;
   }
 }

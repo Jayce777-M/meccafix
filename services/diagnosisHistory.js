@@ -68,6 +68,9 @@ export async function updateDiagnosisReport(id, updates) {
       ...reports[index],
       ...updates,
       id,
+      // A follow-up or rename must not silently reassign the diagnosis.
+      vehicleId: reports[index].vehicleId,
+      vehicle: reports[index].vehicle,
       updatedAt: new Date().toISOString(),
     };
 

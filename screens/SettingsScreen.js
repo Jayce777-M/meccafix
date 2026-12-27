@@ -14,11 +14,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import BackgroundWrapper from '../components/BackgroundWrapper';
 import { colors } from '../theme';
 import { getUserScopedStorageKey } from '../services/userStorage';
-import { deleteDiagnosisReportsForVehicle } from '../services/diagnosisHistory';
-import { deleteMaintenanceRecordsForVehicle, getMaintenanceRecordsForVehicle } from '../services/maintenanceRecords';
-import { clearServiceJournalForVehicle } from '../services/serviceJournal';
-import { cancelMaintenanceNotifications } from '../services/maintenanceNotifications';
 import { supabase } from '../services/supabase';
+import { cancelAllMaintenanceNotifications } from '../services/maintenanceNotifications';
 import {
   getAllVehicles,
   saveVehicle,
@@ -232,20 +229,6 @@ export default function SettingsScreen({ navigation }) {
   };
 
   const removeVehicleAndRelatedData = async vehicleId => {
-    const maintenance = await getMaintenanceRecordsForVehicle(vehicleId);
-    await Promise.all(maintenance.map(record => cancelMaintenanceNotifications(record.id)));
-    await deleteDiagnosisReportsForVehicle(vehicleId);
-    await deleteMaintenanceRecordsForVehicle(vehicleId);
-    await clearServiceJournalForVehicle(vehicleId);
-
-    const estimateKey = await getUserScopedStorageKey('@meccafix_saved_repair_estimates');
-    const stored = await AsyncStorage.getItem(estimateKey);
-    const estimates = stored ? JSON.parse(stored) : [];
-    if (Array.isArray(estimates)) {
-      await AsyncStorage.setItem(estimateKey, JSON.stringify(
-        estimates.filter(item => item.vehicleId !== vehicleId)
-      ));
-    }
     await deleteVehicle(vehicleId);
   };
 
@@ -307,6 +290,9 @@ export default function SettingsScreen({ navigation }) {
           text: 'Sign out',
           style: 'destructive',
           onPress: async () => {
+            // Prevent this account's vehicle details appearing in reminders
+            // after another account signs in on the same device.
+            await cancelAllMaintenanceNotifications();
             const { error } = await supabase.auth.signOut();
 
             if (error) {

@@ -30,6 +30,10 @@ export const getMaintenanceRecordsForVehicle = async (vehicleId) => {
 // Save a new maintenance record
 export const saveMaintenanceRecord = async (record) => {
   try {
+    if (!record?.vehicleId) {
+      throw new Error('A vehicle ID is required for a maintenance record.');
+    }
+
     const records = await getAllMaintenanceRecords();
 
     const now = new Date().toISOString();
@@ -64,6 +68,8 @@ export const updateMaintenanceRecord = async (recordId, updates) => {
             ...record,
             ...updates,
             id: record.id,
+            vehicleId: record.vehicleId,
+            createdAt: record.createdAt,
             updatedAt: new Date().toISOString(),
           }
         : record
