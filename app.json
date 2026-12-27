@@ -1,4 +1,3 @@
-
 {
   "expo": {
     "name": "MeccaFix",
@@ -31,7 +30,9 @@
           "color": "#55B9FF",
           "defaultChannel": "maintenance"
         }
-      ]
+      ],
+      "expo-font",
+      "expo-asset"
     ]
   }
 }
