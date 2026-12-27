@@ -33,7 +33,9 @@ app.disable('x-powered-by');
 app.use(helmet({
   contentSecurityPolicy: false,
 }));
-app.use(cors({ origin: true }));
+// Native Android/iOS clients do not rely on browser CORS.
+ // Keep browser cross-origin access disabled until the web client launches.
+app.use(cors({ origin: false }));
 app.use(express.json({ limit: '1mb' }));
 
 app.use('/api', rateLimit({
@@ -636,6 +638,24 @@ app.post('/api/voice', voiceAiLimiter, upload.single('audio'), async (req, res) 
     if (!req.file) {
       return res.status(400).json({
         error: 'Please record an audio message.',
+      });
+    }
+
+    // Accept common audio formats used by mobile recording clients.
+    const allowedAudioTypes = [
+      'audio/mp4',
+      'audio/m4a',
+      'audio/x-m4a',
+      'audio/mpeg',
+      'audio/wav',
+      'audio/x-wav',
+      'audio/webm',
+      'audio/ogg',
+    ];
+
+    if (!allowedAudioTypes.includes(String(req.file.mimetype || '').toLowerCase())) {
+      return res.status(415).json({
+        error: 'Please upload a supported audio recording (M4A, MP3, WAV, WEBM, or OGG).',
       });
     }
 
