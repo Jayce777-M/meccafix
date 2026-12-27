@@ -1,34 +1,28 @@
-# MeccaFix secure setup (Expo SDK 58)
+# MeccaFix secure setup
 
-## What changed
-- Added `services/api.js` and corrected the three diagnostic screens to import it from `../services/api`.
-- The mobile app now sends text, image, and voice requests to your own backend. No OpenAI secret is bundled in the app.
-- Added an Express backend with text diagnosis, image analysis, and audio transcription endpoints, upload limits, basic rate limiting, and safer error messages.
-- Kept your existing navigation, screens, assets, and Expo SDK 58 dependencies.
+This guide covers local configuration for the mobile app and Express backend. See [README.md](README.md) for the project overview and full setup instructions.
 
-## 1. Backend setup
-1. Open a terminal in the `backend` folder.
-2. Run `npm install`.
-3. Copy `.env.example` to `.env`.
-4. Put your NEW OpenAI secret key in `backend/.env` as `OPENAI_API_KEY=...`. Never put it in the mobile app or send it to anyone.
-5. Run `npm run dev`.
-6. Visit `http://localhost:3000/health`. You should see `{"ok":true,"service":"MeccaFix API"}`.
+## Environment files
 
-## 2. Mobile app setup
-1. In the project root (same folder as `App.js` and `package.json`), create `.env` from `.env.example`.
-2. Set `EXPO_PUBLIC_API_URL` to your computer's reachable LAN address, for example `http://192.168.1.125:3000`. Use the actual current Wi-Fi IPv4 address of your computer, not this example if it has changed.
-3. Keep the phone and computer on the same Wi-Fi for local testing. A VPN or firewall may block access.
-4. Run `npm install` in the project root if needed, then `npx expo start -c`.
+Create a root `.env` from `.env.example` with:
 
-## Important security notes
-- `EXPO_PUBLIC_API_URL` is not secret; it only tells the app where the backend lives.
-- `OPENAI_API_KEY` belongs only in `backend/.env`.
-- Revoke any OpenAI key that was previously placed in the mobile app, app config, source code, or shared ZIP, and use a newly created key only on the backend.
-- Do not commit either `.env` file.
-- This backend is suitable for local development/testing. Before public production deployment, add authentication, stricter CORS, monitoring, and abuse/cost controls.
+- `EXPO_PUBLIC_API_URL`: backend URL reachable by the device.
+- `EXPO_PUBLIC_SUPABASE_URL`: Supabase project URL.
+- `EXPO_PUBLIC_SUPABASE_ANON_KEY`: Supabase publishable/anon key.
 
-## Endpoints
-- `GET /health`
-- `POST /api/chat` JSON `{ "messages": [{"role":"user","content":"..."}] }`
-- `POST /api/image` multipart field `image`
-- `POST /api/voice` multipart field `audio`
+Create `backend/.env` from `backend/.env.example` with:
+
+- `OPENAI_API_KEY`: secret OpenAI API key (backend only).
+- `SUPABASE_URL`: Supabase project URL used by the backend to verify sessions.
+- `SUPABASE_ANON_KEY`: Supabase publishable/anon key used for session verification.
+- `PORT`: local backend port; the hosting provider may supply this automatically.
+
+## Security rules
+
+- Never commit either `.env` file.
+- Never put the OpenAI key or a Supabase service-role key in the mobile app.
+- Do not paste secrets into issues, pull requests, screenshots, logs, or chat.
+- Rotate credentials immediately if they are exposed.
+- Keep authentication and request limits enabled on the backend.
+
+The root and backend `.gitignore` files exclude local environment files. Verify your Git history before making this repository public; removing a secret from the latest commit does not remove it from earlier commits.
