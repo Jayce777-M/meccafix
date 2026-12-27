@@ -16,18 +16,20 @@ const apiKey = process.env.OPENAI_API_KEY;
 const supabaseUrl = process.env.SUPABASE_URL?.replace(/\/+$/, '');
 const supabaseAnonKey = process.env.SUPABASE_ANON_KEY;
 
-if (!apiKey) {
+if (!apiKey && process.env.NODE_ENV !== 'test') {
   console.error('OPENAI_API_KEY is missing.');
   process.exit(1);
 }
 
 // Bound AI request duration and avoid automatic retries that can create
 // unexpected duplicate usage/cost when a request times out.
-const openai = new OpenAI({
-  apiKey,
-  timeout: 45_000,
-  maxRetries: 0,
-});
+const openai = apiKey
+  ? new OpenAI({
+      apiKey,
+      timeout: 45_000,
+      maxRetries: 0,
+    })
+  : null;
 
 app.disable('x-powered-by');
 app.use(helmet({
@@ -839,6 +841,19 @@ app.use((error, _req, res, _next) => {
   });
 });
 
-app.listen(port, '0.0.0.0', () => {
-  console.log(`MeccaFix API listening on port ${port}`);
+// Importing the app in tests must not start a network listener.
+if (process.env.NODE_ENV !== 'test') {
+  app.listen(port, '0.0.0.0', () => {
+    console.log(`MeccaFix API listening on port ${port}`);
   });
+}
+
+export {
+  app,
+  cleanMessages,
+  isChatPayloadWithinLimits,
+  cleanVehicleContext,
+  cleanDiagnosisObject,
+  formatDiagnosisReply,
+};
+export default app;
