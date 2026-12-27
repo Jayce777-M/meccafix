@@ -10,6 +10,7 @@ const {
   cleanVehicleContext,
   cleanDiagnosisObject,
   formatDiagnosisReply,
+  normalizeRepairEstimate,
 } = await import('../server.js');
 
 let server;
@@ -142,4 +143,48 @@ test('formatDiagnosisReply includes key safety and next-step sections', () => {
   assert.match(reply, /URGENT/);
   assert.match(reply, /SAFETY WARNING/);
   assert.match(reply, /Stop driving/);
+});
+
+
+test('repair estimate totals are calculated from rounded parts and labour', async () => {
+  const estimate = normalizeRepairEstimate({
+    partsLow: 10.4,
+    partsTypical: 20,
+    partsHigh: 30,
+    laborLow: 5,
+    laborTypical: 10.6,
+    laborHigh: 15,
+    // Model-supplied totals are deliberately inconsistent and must be ignored.
+    totalLow: 9999,
+    totalTypical: 9999,
+    totalHigh: 9999,
+    assumptions: ['  Includes typical replacement parts  '],
+  });
+
+  assert.equal(estimate.partsLow, 10);
+  assert.equal(estimate.laborTypical, 11);
+  assert.equal(estimate.totalLow, 15);
+  assert.equal(estimate.totalTypical, 31);
+  assert.equal(estimate.totalHigh, 45);
+  assert.deepEqual(estimate.assumptions, ['  Includes typical replacement parts  ']);
+});
+
+test('repair estimate rejects missing, negative, or non-numeric component costs', () => {
+  assert.throws(() => normalizeRepairEstimate(null), /invalid repair estimate/i);
+  assert.throws(() => normalizeRepairEstimate({
+    partsLow: -1,
+    partsTypical: 10,
+    partsHigh: 20,
+    laborLow: 1,
+    laborTypical: 2,
+    laborHigh: 3,
+  }), /partsLow/);
+  assert.throws(() => normalizeRepairEstimate({
+    partsLow: 1,
+    partsTypical: 'not a number',
+    partsHigh: 20,
+    laborLow: 1,
+    laborTypical: 2,
+    laborHigh: 3,
+  }), /partsTypical/);
 });
