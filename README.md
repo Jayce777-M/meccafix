@@ -1,29 +1,108 @@
 # MeccaFix
 
-MeccaFix is a React Native / Expo automotive assistant that lets users describe vehicle issues through text, voice, or images and receive AI-generated guidance.
+**AI-assisted automotive troubleshooting through text, images, and voice.**
 
-## What's included in this UI refresh
+MeccaFix is a React Native and Expo application that helps vehicle owners describe a problem and receive structured, AI-generated troubleshooting guidance. Users can manage vehicles, review diagnosis history, and explore repair estimates.
 
-- Dark navy, electric-blue and cyan visual theme.
-- Redesigned home screen and diagnosis-method cards.
-- Refreshed text, image and voice diagnosis screens.
-- Clearer loading, recording, preview and result states.
-- Redesigned settings, profile and vehicle list.
-- Updated welcome screen and navigation/tab styling.
+> MeccaFix provides informational guidance only. It is not a substitute for a qualified mechanic, a physical inspection, or an emergency roadside service.
+
+## Features
+
+- **Text diagnosis** — describe symptoms and ask follow-up questions.
+- **Image diagnosis** — submit a photo related to a vehicle issue.
+- **Voice diagnosis** — record a spoken description for transcription and analysis.
+- **Structured reports** — review problem summaries, possible causes, severity, recommended next steps, and safety guidance.
+- **Vehicle garage** — keep vehicle profiles and use the selected vehicle as diagnosis context.
+- **Diagnosis history** — save and revisit previous reports.
+- **Repair estimates** — request AI-assisted repair cost estimates.
+- **Maintenance and service records** — organize vehicle maintenance information.
+
+## Technology
+
+- React Native and Expo
+- JavaScript
+- Node.js and Express
+- Supabase Authentication
+- OpenAI API
+- AsyncStorage and Expo SecureStore
+- Axios
+
+## Repository structure
+
+```text
+.
+├── assets/             # App icons and visual assets
+├── backend/            # Express API and server configuration
+├── components/         # Shared UI components
+├── screens/            # App screens
+├── services/           # API, auth, vehicle and storage services
+├── App.js
+├── app.json
+├── index.js
+└── package.json
+```
 
 ## Run locally
 
-1. Install dependencies with `npm install`.
-2. Create a root `.env` file containing your public API base URL:
-   `EXPO_PUBLIC_API_URL=http://YOUR_BACKEND_HOST:3000`
-3. Configure the backend separately using `backend/.env` and `backend/.env.example`.
-4. Start the backend in its own terminal.
-5. Start Expo with `npx expo start -c`.
+### Requirements
 
-Do not commit `.env` files or API secrets. The mobile app should contain only the public backend URL; the OpenAI API key belongs on the backend.
+- Node.js 20 or newer
+- npm
+- Expo Go or an Android/iOS development environment
+- A Supabase project
+- An OpenAI API key for the backend
 
-## Important
+### 1. Configure the mobile app
 
-The current API URL must point to a backend reachable by the device. A local Wi-Fi IP is suitable only for testing on that same network. Use a hosted HTTPS backend before sharing the app publicly.
+From the repository root, copy `.env.example` to `.env` and fill in the values:
 
-AI-generated vehicle guidance is informational and does not replace inspection by a qualified mechanic.
+```env
+EXPO_PUBLIC_API_URL=http://YOUR_COMPUTER_LAN_IP:3000
+EXPO_PUBLIC_SUPABASE_URL=https://YOUR_PROJECT.supabase.co
+EXPO_PUBLIC_SUPABASE_ANON_KEY=YOUR_SUPABASE_PUBLISHABLE_OR_ANON_KEY
+```
+
+Use your computer's LAN IP when testing on the same Wi-Fi network. The API URL must be reachable from the device.
+
+Install dependencies and start Expo:
+
+```bash
+npm install
+npx expo start -c
+```
+
+### 2. Configure the backend
+
+Open a separate terminal in `backend/`. Copy `backend/.env.example` to `backend/.env` and configure:
+
+```env
+OPENAI_API_KEY=YOUR_OPENAI_SECRET_KEY
+SUPABASE_URL=https://YOUR_PROJECT.supabase.co
+SUPABASE_ANON_KEY=YOUR_SUPABASE_PUBLISHABLE_OR_ANON_KEY
+PORT=3000
+```
+
+Then run:
+
+```bash
+npm install
+npm run dev
+```
+
+The backend health endpoint is available at `http://localhost:3000/health`.
+
+## Security
+
+- Never commit `.env` files, access tokens, private keys, or service-role credentials.
+- The OpenAI secret key belongs only on the backend.
+- The mobile app uses the Supabase publishable/anon key; never put a Supabase service-role key in the app.
+- Keep backend authentication and rate limiting enabled.
+- Rotate any credential that has ever been exposed.
+
+## Project status
+
+MeccaFix is a working portfolio project. Text, image, and voice diagnosis, structured diagnosis cards, and diagnosis history have been tested in the current development build. This repository is shared for learning, review, and demonstration; it is not presented as a fully supported public production service.
+
+## Disclaimer
+
+AI-generated diagnoses and repair estimates may be incomplete or inaccurate. Do not rely on MeccaFix to determine whether a vehicle is safe to drive. For warning lights, unusual noises, braking or steering problems, fluid leaks, overheating, or other safety concerns, consult a qualified automotive professional.
