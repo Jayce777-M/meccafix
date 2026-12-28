@@ -16,18 +16,20 @@ const apiKey = process.env.OPENAI_API_KEY;
 const supabaseUrl = process.env.SUPABASE_URL?.replace(/\/+$/, '');
 const supabaseAnonKey = process.env.SUPABASE_ANON_KEY;
 
-if (!apiKey) {
+if (!apiKey && process.env.NODE_ENV !== 'test') {
   console.error('OPENAI_API_KEY is missing.');
   process.exit(1);
 }
 
 // Bound AI request duration and avoid automatic retries that can create
 // unexpected duplicate usage/cost when a request times out.
-const openai = new OpenAI({
-  apiKey,
-  timeout: 45_000,
-  maxRetries: 0,
-});
+const openai = apiKey
+  ? new OpenAI({
+      apiKey,
+      timeout: 45_000,
+      maxRetries: 0,
+    })
+  : null;
 
 app.disable('x-powered-by');
 app.use(helmet({
@@ -282,6 +284,51 @@ function cleanDiagnosisObject(raw) {
     safetyWarning: typeof raw?.safetyWarning === 'string' ? raw.safetyWarning.trim() : '',
     followUpQuestions: safeArray(raw?.followUpQuestions, 3),
   };
+}
+
+function normalizeRepairEstimate(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new Error('The AI returned an invalid repair estimate.');
+  }
+
+  const componentFields = [
+    'partsLow',
+    'partsTypical',
+    'partsHigh',
+    'laborLow',
+    'laborTypical',
+    'laborHigh',
+  ];
+
+  const estimate = {};
+  for (const field of componentFields) {
+    const value = raw[field];
+    if (
+      (typeof value !== 'number' && typeof value !== 'string') ||
+      String(value).trim() === '' ||
+      !Number.isFinite(Number(value)) ||
+      Number(value) < 0
+    ) {
+      throw new Error(`Invalid estimate field: ${field}`);
+    }
+    estimate[field] = Math.round(Number(value));
+  }
+
+  // Calculate totals on the server so inconsistent model-provided totals
+  // can never be displayed as the sum of different parts and labour values.
+  estimate.totalLow = estimate.partsLow + estimate.laborLow;
+  estimate.totalTypical = estimate.partsTypical + estimate.laborTypical;
+  estimate.totalHigh = estimate.partsHigh + estimate.laborHigh;
+  estimate.assumptions = Array.isArray(raw.assumptions)
+    ? raw.assumptions.slice(0, 8).map(String)
+    : [];
+  estimate.priceFactors = Array.isArray(raw.priceFactors)
+    ? raw.priceFactors.slice(0, 8).map(String)
+    : [];
+  estimate.laborHours = String(raw.laborHours || 'Not specified');
+  estimate.notes = String(raw.notes || 'Prices vary by region, shop, and parts selection.');
+
+  return estimate;
 }
 
 function formatDiagnosisReply(diagnosis) {
@@ -788,18 +835,7 @@ app.post('/api/repair-estimate', estimateAiLimiter, async (req, res) => {
     });
 
     const raw = completion.choices?.[0]?.message?.content || '{}';
-    const estimate = JSON.parse(raw);
-    const numericFields = ['partsLow', 'partsTypical', 'partsHigh', 'laborLow', 'laborTypical', 'laborHigh', 'totalLow', 'totalTypical', 'totalHigh'];
-    for (const field of numericFields) {
-      if (!Number.isFinite(Number(estimate[field])) || Number(estimate[field]) < 0) {
-        throw new Error(`Invalid estimate field: ${field}`);
-      }
-      estimate[field] = Math.round(Number(estimate[field]));
-    }
-    estimate.assumptions = Array.isArray(estimate.assumptions) ? estimate.assumptions.slice(0, 8).map(String) : [];
-    estimate.priceFactors = Array.isArray(estimate.priceFactors) ? estimate.priceFactors.slice(0, 8).map(String) : [];
-    estimate.laborHours = String(estimate.laborHours || 'Not specified');
-    estimate.notes = String(estimate.notes || 'Prices vary by region, shop, and parts selection.');
+    const estimate = normalizeRepairEstimate(JSON.parse(raw));
     res.json({ estimate });
   } catch (error) {
     console.error('Repair estimate failed:', error?.message || error);
@@ -839,6 +875,20 @@ app.use((error, _req, res, _next) => {
   });
 });
 
-app.listen(port, '0.0.0.0', () => {
-  console.log(`MeccaFix API listening on port ${port}`);
+// Importing the app in tests must not start a network listener.
+if (process.env.NODE_ENV !== 'test') {
+  app.listen(port, '0.0.0.0', () => {
+    console.log(`MeccaFix API listening on port ${port}`);
   });
+}
+
+export {
+  app,
+  cleanMessages,
+  isChatPayloadWithinLimits,
+  cleanVehicleContext,
+  cleanDiagnosisObject,
+  formatDiagnosisReply,
+  normalizeRepairEstimate,
+};
+export default app;
