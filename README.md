@@ -1,21 +1,37 @@
 # MeccaFix
 
-**AI-assisted automotive troubleshooting through text, images, and voice.**
+**Your vehicle, understood.**
 
-MeccaFix is a React Native and Expo application that helps vehicle owners describe a problem and receive structured, AI-generated troubleshooting guidance. Users can manage vehicles, review diagnosis history, and explore repair estimates.
+MeccaFix is an AI-assisted automotive troubleshooting app built with React Native and Expo. It helps drivers describe vehicle problems through text, photos, or voice and receive structured, AI-generated guidance. It also supports vehicle profiles, saved diagnosis history, and repair cost estimates.
 
-> MeccaFix provides informational guidance only. It is not a substitute for a qualified mechanic, a physical inspection, or an emergency roadside service.
+> **Important:** MeccaFix provides informational guidance only. It is not a substitute for a qualified mechanic, a physical inspection, or emergency roadside assistance. AI-generated diagnoses and estimates can be incomplete or inaccurate.
 
 ## Features
 
 - **Text diagnosis** — describe symptoms and ask follow-up questions.
-- **Image diagnosis** — submit a photo related to a vehicle issue.
+- **Photo diagnosis** — submit an image of a warning light, damaged part, leak, or other visible issue.
 - **Voice diagnosis** — record a spoken description for transcription and analysis.
-- **Structured reports** — review problem summaries, possible causes, severity, recommended next steps, and safety guidance.
-- **Vehicle garage** — keep vehicle profiles and use the selected vehicle as diagnosis context.
-- **Diagnosis history** — save and revisit previous reports.
-- **Repair estimates** — request AI-assisted repair cost estimates.
-- **Maintenance and service records** — organize vehicle maintenance information.
+- **Structured assessments** — review possible causes, severity, recommended next steps, and safety guidance.
+- **Vehicle garage** — save vehicle profiles and use the selected vehicle as diagnosis context.
+- **Vehicle dashboards** — review vehicle-related diagnosis summaries and insights.
+- **Diagnosis history** — search, filter, and revisit saved reports.
+- **Repair cost estimator** — view AI-generated parts and labour planning ranges.
+
+## Screenshots
+
+The screenshots below show the app's main flows. Demo vehicle names and diagnosis content are illustrative.
+
+| Home dashboard | Text diagnosis |
+|---|---|
+| ![MeccaFix home dashboard](assets/readme/home.png) | ![MeccaFix text diagnosis](assets/readme/text-diagnosis.png) |
+
+| Photo diagnosis | Voice diagnosis |
+|---|---|
+| ![MeccaFix photo diagnosis](assets/readme/photo-diagnosis.png) | ![MeccaFix voice diagnosis](assets/readme/voice-diagnosis.png) |
+
+| Diagnosis history | Repair cost estimator |
+|---|---|
+| ![MeccaFix diagnosis history](assets/readme/diagnosis-history.png) | ![MeccaFix repair cost estimator](assets/readme/repair-estimator.png) |
 
 ## Technology
 
@@ -26,6 +42,8 @@ MeccaFix is a React Native and Expo application that helps vehicle owners descri
 - OpenAI API
 - AsyncStorage and Expo SecureStore
 - Axios
+- Node.js built-in test runner
+- GitHub Actions
 
 ## Repository structure
 
@@ -36,6 +54,7 @@ MeccaFix is a React Native and Expo application that helps vehicle owners descri
 ├── components/         # Shared UI components
 ├── screens/            # App screens
 ├── services/           # API, auth, vehicle and storage services
+├── .github/workflows/  # Continuous integration
 ├── App.js
 ├── app.json
 ├── index.js
@@ -93,29 +112,31 @@ The backend health endpoint is available at `http://localhost:3000/health`.
 
 ### 3. Run backend tests
 
-The backend uses Node.js's built-in test runner, so no separate test framework is required.
-
 From the `backend/` directory:
 
 ```bash
 npm test
 ```
 
-The automated suite checks the health and status endpoints, unauthenticated API access, malformed JSON handling, and core input/diagnosis normalization helpers. Tests run without OpenAI or Supabase credentials and do not make paid AI requests.
+The backend uses Node.js's built-in test runner. Tests cover health and status endpoints, authentication enforcement, malformed JSON handling, and core input and diagnosis normalization. They run without OpenAI or Supabase credentials and do not make paid AI requests.
 
 GitHub Actions runs the backend test suite on pushes to `main` and `production-readiness`, and on pull requests targeting `main`.
 
 ## Security
 
 - Never commit `.env` files, access tokens, private keys, or service-role credentials.
-- The OpenAI secret key belongs only on the backend.
-- The mobile app uses the Supabase publishable/anon key; never put a Supabase service-role key in the app.
+- Keep the OpenAI secret key on the backend only.
+- The mobile app should use the Supabase publishable/anon key; never put a Supabase service-role key in the app.
 - Keep backend authentication and rate limiting enabled.
 - Rotate any credential that has ever been exposed.
 
 ## Project status
 
-MeccaFix is a working portfolio project. Text, image, and voice diagnosis, structured diagnosis cards, and diagnosis history have been tested in the current development build. This repository is shared for learning, review, and demonstration; it is not presented as a fully supported public production service.
+MeccaFix is a completed working portfolio project. Its core app flows have been manually tested, and the backend automated test suite passes in local development and GitHub Actions. The repository is shared for learning, review, and demonstration; it is not presented as a fully supported public production service.
+
+## License
+
+This project is licensed under the MIT License. See [LICENSE](LICENSE) for details.
 
 ## Disclaimer
 
